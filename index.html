@@ -792,6 +792,14 @@ const MqttDB={
     const salt=genCode(12);
     const hash=await sha256(salt+'|'+pass);
     this._pub(key,{uid,salt,hash},{qos:1});
+    /* carry the full stats over to the permanent profile */
+    const p={uid,name:old.name,email,
+      games:(oldProf&&oldProf.games)||0,wins:(oldProf&&oldProf.wins)||0,
+      losses:(oldProf&&oldProf.losses)||0,points:(oldProf&&oldProf.points)||0,
+      coinsSpent:(oldProf&&oldProf.coinsSpent)||0,
+      isGuest:false,createdAt:(oldProf&&oldProf.createdAt)||Date.now()};
+    this.profs[uid]={d:p,t:Date.now()};
+    this._pub(TP+'/p/'+uid,p,{qos:1});
     this._pub(TP+'/p/'+old.uid,null,{qos:1});
     persistUid(uid,old.name);
     return {uid,name:old.name,email,isGuest:false,emailVerified:null};
@@ -1033,9 +1041,8 @@ const MqttDB={
     this.profLoop=setInterval(()=>{
       if(S.user&&!S.user.isGuest&&this.client&&this.client.connected){
         const cur=this.profs[S.user.uid]&&this.profs[S.user.uid].d;
-        const p=(cur&&cur.uid===S.user.uid)
-          ?{...cur,name:S.user.name}
-          :{uid:S.user.uid,name:S.user.name,email:S.user.email||null,games:0,wins:0,losses:0,points:0,coinsSpent:0,isGuest:false,createdAt:Date.now()};
+        if(!cur)return; /* never publish invented zero stats */
+        const p={...cur,name:S.user.name};
         this.profs[S.user.uid]={d:p,t:Date.now()};
         this._pub(TP+'/p/'+S.user.uid,p,{qos:1});
       }
@@ -1500,7 +1507,9 @@ function wireEvents(){
     if(ps.length<6){ toast(t('weakPass'),true); return; }
     try{
       const u=await DB.upgrade(em,ps);
-      S.user=u; startStatsWatch(); renderProfile();
+      S.user=u;
+      DB.seedProfile(u,false);
+      startStatsWatch(); renderProfile(); renderUserChip();
       toast(t('upOk'));
     }catch(e){ toastErr(e); }
   };
