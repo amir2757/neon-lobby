@@ -411,9 +411,11 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
    NEON LOBBY v0.3 — live multiplayer backend (zero setup)
    ------------------------------------------------------------
    No demo mode. Everything runs on a public MQTT broker over
-   secure WebSocket (broker.emqx.io), so lobbies, chat, kick,
+   secure WebSocket (test.mosquitto.org), so lobbies, chat, kick,
    bots and the lobby lists work in real time across devices
    without any configuration or account on the infra side.
+   (Retention is required and verified on this broker; to self-host
+   later, change MQTT_BROKER below — nothing else.)
 
    Topic map (prefix nlb7x9):
      nlb7x9/lobby/<CODE>/state   retained lobby state
@@ -430,7 +432,7 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
      needs window.GameAPI (see bottom of this file).
    ============================================================ */
 const MQTT_URL='https://unpkg.com/mqtt@5/dist/mqtt.esm.js';
-const MQTT_BROKER='wss://broker.emqx.io:8084/mqtt';
+const MQTT_BROKER='wss://test.mosquitto.org:8081/mqtt';
 const TP='nlb7x9';
 
 /* ============ i18n ============ */
@@ -1067,7 +1069,9 @@ function enterLobby(code){
   clearInterval(hb);
   const touch=()=>DB.touch(code).catch(()=>{});
   touch(); hb=setInterval(touch,20000);
-  go('lobby'); renderLobby();
+  go('lobby');
+  $('lobbyCodeEl').textContent=code;
+  renderLobby();
 }
 function exitLobbyUI(){
   clearInterval(hb); hb=null;
