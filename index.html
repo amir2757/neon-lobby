@@ -408,21 +408,35 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
 
 <script type="module">
 /* ============================================================
-   NEON LOBBY v0.3 — live multiplayer backend (zero setup)
+   NEON LOBBY v0.3.1 — live multiplayer backend (zero setup)
    ------------------------------------------------------------
    No demo mode. Everything runs on a public MQTT broker over
    secure WebSocket (test.mosquitto.org), so lobbies, chat, kick,
    bots and the lobby lists work in real time across devices
    without any configuration or account on the infra side.
-   (Retention is required and verified on this broker; to self-host
-   later, change MQTT_BROKER below — nothing else.)
+   (To self-host later, change MQTT_BROKER below — nothing else.)
+
+   Resilience rules (v0.3.1 — tuned against a slow/flaky public
+   broker; the app no longer trusts the broker to echo our own
+   publishes back):
+   - every client keeps global live feeds: lobby states, heartbeats,
+     profiles, stat increments
+   - lobby creator/joiner seeds state locally -> the lobby UI is
+     instant and never closes just because a retained message is slow
+   - the host republishes the full lobby state every 8s, so a lost
+     retained message can never orphan a lobby
+   - joining waits up to 9s (two republish cycles) before failing
+   - lobby lists use a 30s freshness window: dead lobbies vanish
+   - chat: QoS1 delivery + dedup ids + retained history (last 30)
 
    Topic map (prefix nlb7x9):
-     nlb7x9/lobby/<CODE>/state   retained lobby state
-     nlb7x9/lobby/<CODE>/chat    live chat + emoji + system msgs
+     nlb7x9/lobby/<CODE>/state    lobby state (retained + 8s republish)
+     nlb7x9/lobby/<CODE>/chat     live chat + emoji + system msgs (QoS1)
+     nlb7x9/lobby/<CODE>/chatlog  retained chat history (last 30)
      nlb7x9/lobby/<CODE>/hb/<uid> retained heartbeats (presence)
-     nlb7x9/p/<uid>              retained player profile/stats
-     nlb7x9/a/<hash(email)>      retained account (salted hash)
+     nlb7x9/p/<uid>               retained player profile/stats
+     nlb7x9/inc/<uid>             stat increments (QoS1, dedup by iid)
+     nlb7x9/a/<hash(email)>       retained account (salted hash)
 
    Notes:
    - It is a PUBLIC broker: topics are discoverable, so only
@@ -462,6 +476,7 @@ fa: {
   lobbyStarted:'بازی این لابی شروع شده؛ ورود در حین بازی ممکن نیست.',
   lobbyFull:'لابی پر است (حداکثر ۱۶ نفر).',
   kickedYou:'از لابی کیک شدی! ⛔', kickedWait:'تازه کیک شدی؛ {s} ثانیه دیگر می‌توانی برگردی.',
+  joining:'در حال ورود به لابی…',
   gamePlaceholder:'اینجا محل اجرای بازی است — ماژول بازی به‌زودی به این صفحه وصل می‌شود.',
   boardTitle:'🏆 برترین بازیکنان', rank:'رتبه', player:'بازیکن', wins:'برد', games:'بازی', winRate:'نرخ برد',
   boardEmpty:'هنوز کسی برنده نشده؛ اولین باش!', loading:'در حال بارگذاری…', refresh:'به‌روزرسانی', back:'بازگشت',
@@ -478,7 +493,7 @@ fa: {
   wrongPass:'ایمیل یا رمز اشتباه است', weakPass:'رمز باید حداقل ۶ کاراکتر باشد', emailInvalid:'ایمیل معتبر نیست',
   backendErr:'اتصال به سرور برقرار نشد؛ اینترنت را چک کن و صفحه را رفرش کن.',
   connOn:'سرور: متصل', connWait:'سرور: در حال اتصال…', connOff:'سرور: قطع — تلاش مجدد خودکار…',
-  foot:'NEON LOBBY v0.3 — بک‌اند زنده چندنفره · GitHub Pages'
+  foot:'NEON LOBBY v0.3.1 — بک‌اند زنده چندنفره · GitHub Pages'
 },
 en: {
   appSub:'Live online lobbies with unique codes, chat, bots & player stats',
@@ -505,6 +520,7 @@ en: {
   lobbyStarted:'This lobby\'s game already started; joining during a game is blocked.',
   lobbyFull:'Lobby is full (max 16 players).',
   kickedYou:'You were kicked! ⛔', kickedWait:'You were just kicked; retry in {s}s.',
+  joining:'Joining lobby…',
   gamePlaceholder:'The game runs here — the game module will be plugged into this screen soon.',
   boardTitle:'🏆 Top Players', rank:'Rank', player:'Player', wins:'Wins', games:'Games', winRate:'Win rate',
   boardEmpty:'No champions yet. Be the first!', loading:'Loading…', refresh:'Refresh', back:'Back',
@@ -521,7 +537,7 @@ en: {
   wrongPass:'Wrong email or password', weakPass:'Password must be at least 6 characters', emailInvalid:'Invalid email',
   backendErr:'Could not reach the server; check your connection and refresh.',
   connOn:'Server: connected', connWait:'Server: connecting…', connOff:'Server: offline — auto retrying…',
-  foot:'NEON LOBBY v0.3 — live multiplayer backend · GitHub Pages'
+  foot:'NEON LOBBY v0.3.1 — live multiplayer backend · GitHub Pages'
 }};
 
 /* ============ small utils ============ */
@@ -535,8 +551,9 @@ async function sha256(s){
   return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
 const nameHue=s=>{let h=7;for(const c of String(s))h=(h*31+c.charCodeAt(0))>>>0;return h%360};
-const STALE_MS=100000;
+const STALE_MS=60000;
 const MAX_PLAYERS=16, MIN_START=2, KICK_LOCK=10000;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function activePlayers(d){
   if(!d||!d.players)return[];
   const now=Date.now();
@@ -564,9 +581,11 @@ function clearPersistUid(){
   sessUid.del();
   try{ localStorage.removeItem('nl_uid'); localStorage.removeItem('nl_name'); }catch{}
 }
-/* ============ live MQTT backend (real, cross-device, zero setup) ============ */
+/* ============ live MQTT backend (resilient, cross-device, zero setup) ============ */
 const MqttDB={
-  kind:'mqtt', client:null, routes:[], st:{}, revs:{}, hbMap:{}, asmCb:{}, chatBuf:{},
+  kind:'mqtt', client:null, routes:[],
+  states:{}, revs:{}, hbs:{}, profs:{}, statCb:{}, asmCb:{}, chatBuf:{}, chatCb:{},
+  listCb:null, boardCb:null, incSeen:new Set(), closedCodes:new Set(), profLoop:null, _lt:null,
   async init(){
     const mod=await import(MQTT_URL);
     const mqtt=mod.default||mod;
@@ -591,6 +610,52 @@ const MqttDB={
       this.client.once('connect',()=>{clearTimeout(to);res();});
       this.client.once('error',()=>{clearTimeout(to);rej(new Error('backendErr'));});
     });
+    /* ---- global always-on feeds: states, presence, profiles, stat incs ---- */
+    this._watch(TP+'/lobby/+/state',(t,pl)=>{
+      const code=t.split('/')[2];
+      if(!pl){ this.states[code]=null; this.revs[code]=0; this._emit(code); this._emitLists(); return; }
+      const d=this._parse(pl);
+      if(!d)return;
+      if(d.closed||!d.players){ this.states[code]=null; this.revs[code]=0; this._emit(code); this._emitLists(); return; }
+      const rv=d.rev||0;
+      if(rv<(this.revs[code]||0))return;
+      this.revs[code]=rv;
+      this.states[code]={d,t:Date.now()};
+      this._emit(code); this._emitLists();
+    });
+    this._watch(TP+'/lobby/+/hb/+',(t,pl)=>{
+      const p2=t.split('/');
+      const code=p2[2], uid=p2[4];
+      if(!this.hbs[code])this.hbs[code]={};
+      if(!pl){ if(this.hbs[code][uid])delete this.hbs[code][uid]; }
+      else{ const d=this._parse(pl); if(d)this.hbs[code][uid]=d.t||Date.now(); }
+      this._emit(code);
+    });
+    this._watch(TP+'/p/+',(t,pl)=>{
+      const uid=t.split('/')[2];
+      if(!pl){ delete this.profs[uid]; this._emitBoard(); return; }
+      const d=this._parse(pl);
+      if(!d||!d.uid)return;
+      this.profs[uid]={d,t:Date.now()};
+      const cb=this.statCb[uid]; if(cb)cb(d);
+      this._emitBoard();
+    });
+    this._watch(TP+'/inc/+',(t,pl)=>{
+      if(!pl)return;
+      const d=this._parse(pl);
+      if(!d||!d.uid)return;
+      if(d.iid){ if(this.incSeen.has(d.iid))return; this.incSeen.add(d.iid); if(this.incSeen.size>300)this.incSeen.clear(); }
+      const uid=d.uid;
+      const cur=this.profs[uid]&&this.profs[uid].d;
+      const p={...(cur&&cur.uid===uid?cur:{uid,name:d.name||'Player',games:0,wins:0,isGuest:true,createdAt:Date.now()}),
+        games:((cur&&cur.uid===uid)?cur.games:0)+(d.g||0),
+        wins:((cur&&cur.uid===uid)?cur.wins:0)+(d.w||0)};
+      this.profs[uid]={d:p,t:Date.now()};
+      if(S.user&&uid===S.user.uid) this._pub(TP+'/p/'+uid,p,{qos:1});
+      const cb=this.statCb[uid]; if(cb)cb(p);
+      this._emitBoard();
+    });
+    this._startProfLoop();
   },
   _re(topic){
     const parts=topic.split('/').map(p=>p==='+'?'[^/]+':p==='#'?'.*':p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
@@ -603,12 +668,12 @@ const MqttDB={
     return ()=>{ this.routes=this.routes.filter(x=>x!==r); try{ this.client.unsubscribe(topic).catch(()=>{}); }catch{} };
   },
   _parse(pl){ try{ return JSON.parse(pl); }catch{ return null; } },
-  _pub(topic,obj){
+  _pub(topic,obj,o={}){
     const s=(obj===null||obj===undefined)?'':JSON.stringify(obj);
-    try{ this.client.publish(topic,s,{retain:true}); }catch(e){ console.warn('pub',e); }
+    try{ this.client.publish(topic,s,{retain:o.retain!==false,qos:o.qos||1}); }catch(e){ console.warn('pub',e); }
   },
-  _pubE(topic,obj){ try{ this.client.publish(topic,JSON.stringify(obj),{retain:false}); }catch(e){ console.warn('pub',e); } },
-  _fetch(topic,ms=1600){
+  _pubE(topic,obj,o={}){ try{ this.client.publish(topic,JSON.stringify(obj),{retain:false,qos:o.qos||1}); }catch(e){ console.warn('pub',e); } },
+  _fetch(topic,ms=3000){
     return new Promise(res=>{
       let done=false;
       const un=this._watch(topic,(t,pl)=>{
@@ -627,45 +692,38 @@ const MqttDB={
   },
   async register(name,email,pass){
     const key=TP+'/a/'+hashStr(email.toLowerCase());
-    const ex=await this._fetch(key,1700);
+    const ex=await this._fetch(key,3000);
     if(ex&&ex.uid) throw new Error('emailInUse');
     const uid='a_'+genCode(10);
     const salt=genCode(12);
     const hash=await sha256(salt+'|'+pass);
-    this._pub(key,{uid,salt,hash});
-    this._pub(TP+'/p/'+uid,{uid,name,email,games:0,wins:0,isGuest:false,createdAt:Date.now()});
+    this._pub(key,{uid,salt,hash},{qos:1});
     persistUid(uid,name);
     return {uid,name,email,isGuest:false,emailVerified:null};
   },
   async signInEmail(email,pass){
     const key=TP+'/a/'+hashStr(email.toLowerCase());
-    const acc=await this._fetch(key,1700);
+    const acc=await this._fetch(key,3000);
     if(!acc||!acc.uid) throw new Error('noAccount');
     const hash=await sha256(acc.salt+'|'+pass);
     if(hash!==acc.hash) throw new Error('wrongPass');
     const uid=acc.uid;
-    let prof=await this._fetch(TP+'/p/'+uid,1600);
-    if(!prof){
-      prof={uid,name:(email.split('@')[0]||'Player').slice(0,16),email,games:0,wins:0,isGuest:false,createdAt:Date.now()};
-      this._pub(TP+'/p/'+uid,prof);
-    }
-    persistUid(uid,prof.name);
-    return {uid,name:prof.name,email,isGuest:false,emailVerified:null};
+    const prof=(this.profs[uid]&&this.profs[uid].d)||await this._fetch(TP+'/p/'+uid,2500);
+    const name=prof?prof.name:(email.split('@')[0]||'Player').slice(0,16);
+    persistUid(uid,name);
+    return {uid,name,email,isGuest:false,emailVerified:null};
   },
   async upgrade(email,pass){
     const old=S.user;
     const key=TP+'/a/'+hashStr(email.toLowerCase());
-    const ex=await this._fetch(key,1700);
+    const ex=await this._fetch(key,3000);
     if(ex&&ex.uid) throw new Error('emailInUse');
-    const oldProf=await this._fetch(TP+'/p/'+old.uid,1300);
+    const oldProf=(this.profs[old.uid]&&this.profs[old.uid].d)||null;
     const uid='a_'+genCode(10);
     const salt=genCode(12);
     const hash=await sha256(salt+'|'+pass);
-    this._pub(key,{uid,salt,hash});
-    this._pub(TP+'/p/'+uid,{uid,name:old.name,email,
-      games:(oldProf&&oldProf.games)||0,wins:(oldProf&&oldProf.wins)||0,
-      isGuest:false,createdAt:(oldProf&&oldProf.createdAt)||Date.now()});
-    this._pub(TP+'/p/'+old.uid,null);
+    this._pub(key,{uid,salt,hash},{qos:1});
+    this._pub(TP+'/p/'+old.uid,null,{qos:1});
     persistUid(uid,old.name);
     return {uid,name:old.name,email,isGuest:false,emailVerified:null};
   },
@@ -677,7 +735,7 @@ const MqttDB={
     let name0=sessName.get();
     if(!name0){ try{ name0=localStorage.getItem('nl_name'); }catch{} }
     name0=name0||'Player';
-    const prof=await this._fetch(TP+'/p/'+uid,1700);
+    const prof=(this.profs[uid]&&this.profs[uid].d)||await this._fetch(TP+'/p/'+uid,2500);
     if(prof&&prof.uid){
       persistUid(uid,prof.name||name0);
       afterLogin({uid,name:prof.name||name0,email:prof.email||null,isGuest:prof.isGuest!==false,emailVerified:null},{skipAutoJoin:false});
@@ -687,32 +745,72 @@ const MqttDB={
       afterLogin({uid,name:name0,email:null,isGuest:true,emailVerified:null},{skipAutoJoin:false});
     }
   },
-  /* ---------- lobby core ---------- */
-  _assembled(code){
-    const st=this.st[code];
-    if(st===undefined||st===null)return st;
-    const players={};
-    Object.entries(st.players||{}).forEach(([uid,p])=>{
-      players[uid]={...p,lastSeen:(this.hbMap[code]&&this.hbMap[code][uid])||p.joinedAt||0};
-    });
-    return {...st,players};
+  /* ---------- state cache (the heart of resilience) ---------- */
+  _setState(code,d){
+    this.revs[code]=d.rev||0;
+    this.states[code]={d,t:Date.now()};
+    this._emit(code);
+    this._emitLists();
   },
-  _reemit(code){
+  _publishState(code,d){
+    d.updatedAt=Date.now();
+    this._setState(code,d);
+    this._pub(TP+'/lobby/'+code+'/state',d,{qos:1});
+  },
+  _emit(code){
     const cb=this.asmCb[code];
     if(!cb)return;
-    const d=this._assembled(code);
-    cb(d===undefined?null:d);
+    const s=this.states[code];
+    if(s===undefined)return;
+    if(s===null){ cb(null); return; }
+    const st=s.d, players={};
+    Object.entries(st.players||{}).forEach(([uid,p])=>{
+      players[uid]={...p,lastSeen:(this.hbs[code]&&this.hbs[code][uid])||p.joinedAt||0};
+    });
+    cb({...st,players});
   },
+  _emitLists(){
+    if(this._lt)return;
+    this._lt=setTimeout(()=>{
+      this._lt=null;
+      const cb=this.listCb;
+      if(!cb)return;
+      const now=Date.now(), w=[], pg=[];
+      Object.entries(this.states).forEach(([code,s])=>{
+        if(!s)return;
+        if(s.t<now-300000){ delete this.states[code]; return; }
+        const d=s.d;
+        if(!d)return;
+        if(now-(d.updatedAt||s.t)>30000)return;
+        if(!d.isPublic)return;
+        (d.status==='waiting'?w:pg).push(d);
+      });
+      const srt=a=>a.sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,15);
+      cb('waiting',srt(w)); cb('playing',srt(pg));
+    },120);
+  },
+  /* ---------- lobby core ---------- */
   async createLobby(mode){
     const code=genCode();
-    this._pub(TP+'/lobby/'+code+'/state',{code,hostUid:S.user.uid,status:'waiting',
-      isPublic:mode==='public',createdAt:Date.now(),kicked:{},rev:1,
-      players:{[S.user.uid]:{name:S.user.name,joinedAt:Date.now(),isBot:false}}});
-    await this._touchPub(code);
+    this.closedCodes.delete(code);
+    const st={code,hostUid:S.user.uid,status:'waiting',isPublic:mode==='public',
+      createdAt:Date.now(),updatedAt:Date.now(),kicked:{},rev:1,
+      players:{[S.user.uid]:{name:S.user.name,joinedAt:Date.now(),isBot:false}}};
+    this._setState(code,st);
+    this._pub(TP+'/lobby/'+code+'/state',st,{qos:1});
+    await this.touch(code);
     return code;
   },
   async joinLobby(code){
-    const st=await this._fetch(TP+'/lobby/'+code+'/state',1900);
+    if(this.closedCodes.has(code)||this.states[code]===null) throw new Error('lobbyNotFound');
+    let s=this.states[code];
+    const t0=Date.now();
+    while((!s||(s.d&&Date.now()-(s.d.updatedAt||0)>25000))&&Date.now()-t0<9000){
+      if(this.states[code]===null) throw new Error('lobbyNotFound');
+      await sleep(300);
+      s=this.states[code];
+    }
+    const st=s&&s.d;
     if(!st||!st.players) throw new Error('lobbyNotFound');
     const k=st.kicked&&st.kicked[S.user.uid];
     if(k){
@@ -723,157 +821,185 @@ const MqttDB={
     if(st.status!=='waiting'&&!member) throw new Error('lobbyStarted');
     if(!member&&Object.keys(st.players).length>=MAX_PLAYERS) throw new Error('lobbyFull');
     if(!member){
-      this._pub(TP+'/lobby/'+code+'/state',{...st,rev:(st.rev||0)+1,
+      this._publishState(code,{...st,rev:(st.rev||0)+1,
         players:{...st.players,[S.user.uid]:{name:S.user.name,joinedAt:Date.now(),isBot:false}}});
-      this._pubE(TP+'/lobby/'+code+'/chat',{sys:'join',name:S.user.name});
+      try{ await this.sendChat(code,{sys:'join',name:S.user.name}); }catch{}
     }
-    await this._touchPub(code);
+    await this.touch(code);
   },
   watchLobby(code,cb){
-    this.st[code]=undefined; this.revs[code]=0; this.hbMap[code]={}; this.asmCb[code]=cb;
-    let got=false;
-    const un1=this._watch(TP+'/lobby/'+code+'/state',(t,pl)=>{
-      const d=pl?this._parse(pl):null;
-      if(d){
-        if((d.rev||0)<(this.revs[code]||0))return;
-        this.revs[code]=d.rev||0; this.st[code]=d;
-      }else{
-        this.st[code]=null;
-      }
-      got=true; this._reemit(code);
-    });
-    const un2=this._watch(TP+'/lobby/'+code+'/hb/+',(t,pl)=>{
-      const uid=t.split('/').pop();
-      if(!pl){ if(this.hbMap[code][uid])delete this.hbMap[code][uid]; }
-      else{ const d=this._parse(pl); if(d)this.hbMap[code][uid]=d.t||Date.now(); }
-      this._reemit(code);
-    });
-    const to=setTimeout(()=>{ if(!got&&this.st[code]===undefined){ this.st[code]=null; cb(null); } },2100);
-    return ()=>{ clearTimeout(to); un1(); un2(); this.asmCb[code]=null; delete this.st[code]; delete this.hbMap[code]; };
+    this.asmCb[code]=cb;
+    this._emit(code);
+    const to=setTimeout(()=>{
+      if(!this.states[code]){ this.states[code]=null; cb(null); }
+    },30000);
+    return ()=>{ clearTimeout(to); this.asmCb[code]=null; delete this.asmCb[code]; };
   },
-  async _touchPub(code){ this._pub(TP+'/lobby/'+code+'/hb/'+S.user.uid,{t:Date.now()}); },
-  async touch(code){ await this._touchPub(code); },
-  async sendChat(code,msg){ this._pubE(TP+'/lobby/'+code+'/chat',msg); },
+  async touch(code){
+    if(this.closedCodes.has(code))return;
+    this._pub(TP+'/lobby/'+code+'/hb/'+S.user.uid,{t:Date.now()},{qos:0});
+    const s=this.states[code];
+    if(s&&s.d&&s.d.hostUid===S.user.uid) this._publishState(code,{...s.d});
+  },
+  /* ---------- chat (QoS1 + dedup + retained history) ---------- */
+  async sendChat(code,msg){
+    const m={...msg,id:genCode(9),createdAt:Date.now()};
+    this._addChat(code,m);
+    this._pubE(TP+'/lobby/'+code+'/chat',m,{qos:1});
+    this._pub(TP+'/lobby/'+code+'/chatlog',(this.chatBuf[code]||[]).slice(-30),{qos:1});
+  },
+  _addChat(code,m){
+    const buf=this.chatBuf[code]||(this.chatBuf[code]=[]);
+    if(m.id&&buf.some(x=>x.id===m.id))return;
+    if(!m.createdAt)m.createdAt=Date.now();
+    buf.push(m);
+    buf.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+    if(buf.length>80)buf.splice(0,buf.length-80);
+    const cb=this.chatCb[code];
+    if(cb)cb([...buf]);
+  },
   watchChat(code,cb){
     this.chatBuf[code]=[];
-    const un=this._watch(TP+'/lobby/'+code+'/chat',(t,pl)=>{
+    this.chatCb[code]=cb;
+    cb([]);
+    const un1=this._watch(TP+'/lobby/'+code+'/chat',(t,pl)=>{
       if(!pl)return;
       const d=this._parse(pl);
-      if(!d)return;
-      const buf=this.chatBuf[code];
-      d.createdAt=Date.now();
-      buf.push(d);
-      if(buf.length>60)buf.splice(0,buf.length-60);
-      cb([...buf]);
+      if(d)this._addChat(code,d);
     });
-    return ()=>{ un(); delete this.chatBuf[code]; };
+    const un2=this._watch(TP+'/lobby/'+code+'/chatlog',(t,pl)=>{
+      if(!pl)return;
+      const arr=this._parse(pl);
+      if(Array.isArray(arr))arr.forEach(m=>{ if(m)this._addChat(code,m); });
+    });
+    return ()=>{ un1(); un2(); delete this.chatCb[code]; this.chatBuf[code]=[]; };
   },
+  /* ---------- mutations (cache-first, instant UI, QoS1 publish) ---------- */
   async _mutate(code,fn){
-    let cur=this.st[code];
-    if(cur===undefined||cur===null) cur=await this._fetch(TP+'/lobby/'+code+'/state',1600);
-    if(!cur||!cur.players) throw new Error('lobbyClosed');
-    const ns={...cur,...fn(cur),rev:(cur.rev||0)+1};
-    this._pub(TP+'/lobby/'+code+'/state',ns);
-    return ns;
+    const s=this.states[code];
+    if(!s||!s.d||!s.d.players) throw new Error('lobbyClosed');
+    const up={...s.d,...fn(s.d),rev:(s.d.rev||0)+1};
+    this._publishState(code,up);
+    return up;
   },
   async startGame(code){ await this._mutate(code,()=>({status:'playing'})); },
   async resetGame(code){ await this._mutate(code,()=>({status:'waiting'})); },
   async closeLobby(code){
-    this._pub(TP+'/lobby/'+code+'/state',null);
-    this._pub(TP+'/lobby/'+code+'/hb/'+S.user.uid,null);
+    this.closedCodes.add(code);
+    this.states[code]=null;
+    this._pubE(TP+'/lobby/'+code+'/state',{closed:true,code},{qos:1});
+    this._pub(TP+'/lobby/'+code+'/state',null,{qos:1});
+    this._pub(TP+'/lobby/'+code+'/chatlog',null,{qos:1});
+    this._pub(TP+'/lobby/'+code+'/hb/'+S.user.uid,null,{qos:1});
   },
   async leaveLobby(code){
     const me=S.user.uid;
-    let cur2=this.st[code];
-    if(cur2===undefined||cur2===null) cur2=await this._fetch(TP+'/lobby/'+code+'/state',1500);
-    if(cur2&&cur2.hostUid===me){ await this.closeLobby(code); return; }
-    if(cur2&&cur2.players&&cur2.players[me]){
-      const ns={...cur2,rev:(cur2.rev||0)+1,players:{...cur2.players}};
-      delete ns.players[me];
-      this._pub(TP+'/lobby/'+code+'/state',ns);
+    const s=this.states[code];
+    if(s&&s.d&&s.d.hostUid===me){ await this.closeLobby(code); return; }
+    if(s&&s.d&&s.d.players&&s.d.players[me]){
+      const players={...s.d.players};
+      delete players[me];
+      this._publishState(code,{...s.d,rev:(s.d.rev||0)+1,players});
+      try{ await this.sendChat(code,{sys:'left',name:S.user.name}); }catch{}
     }
-    this._pub(TP+'/lobby/'+code+'/hb/'+me,null);
+    this._pub(TP+'/lobby/'+code+'/hb/'+me,null,{qos:1});
   },
   async kick(code,uid,bot,name){
-    const ns=await this._mutate(code,st=>{
-      const players={...st.players};
-      delete players[uid];
-      const up={players};
-      if(!bot){
-        const kicked={...(st.kicked||{}),[uid]:Date.now()};
-        up.kicked=Object.fromEntries(Object.entries(kicked).sort((a,b)=>b[1]-a[1]).slice(0,20));
-      }
-      return up;
-    });
-    this._pub(TP+'/lobby/'+code+'/hb/'+uid,null);
-    if(!bot) this._pubE(TP+'/lobby/'+code+'/chat',{sys:'kick',name:name||'?'});
-    return ns;
+    const s=this.states[code];
+    if(!s||!s.d||!s.d.players||!s.d.players[uid])return;
+    const players={...s.d.players};
+    delete players[uid];
+    const up={...s.d,rev:(s.d.rev||0)+1,players};
+    if(!bot){
+      const kicked={...(s.d.kicked||{}),[uid]:Date.now()};
+      up.kicked=Object.fromEntries(Object.entries(kicked).sort((a,b)=>b[1]-a[1]).slice(0,20));
+      try{ await this.sendChat(code,{sys:'kick',name:name||'?'}); }catch{}
+    }
+    this._publishState(code,up);
+    this._pub(TP+'/lobby/'+code+'/hb/'+uid,null,{qos:1});
+    return up;
   },
   async addBot(code){
-    let cur=this.st[code];
-    if(cur===undefined||cur===null) cur=await this._fetch(TP+'/lobby/'+code+'/state',1600);
-    if(!cur||!cur.players) throw new Error('lobbyClosed');
-    if(Object.keys(cur.players).length>=MAX_PLAYERS) throw new Error('lobbyFull');
-    let n=1; while(cur.players['bot_'+n])n++;
-    this._pub(TP+'/lobby/'+code+'/state',{...cur,rev:(cur.rev||0)+1,
-      players:{...cur.players,['bot_'+n]:{name:'🤖 BOT '+n,isBot:true,joinedAt:Date.now()}}});
-    this._pubE(TP+'/lobby/'+code+'/chat',{sys:'bot',name:'BOT '+n});
+    const s=this.states[code];
+    if(!s||!s.d||!s.d.players) throw new Error('lobbyClosed');
+    if(Object.keys(s.d.players).length>=MAX_PLAYERS) throw new Error('lobbyFull');
+    let n=1; while(s.d.players['bot_'+n])n++;
+    const up={...s.d,rev:(s.d.rev||0)+1,
+      players:{...s.d.players,['bot_'+n]:{name:'🤖 BOT '+n,isBot:true,joinedAt:Date.now()}}};
+    this._publishState(code,up);
+    try{ await this.sendChat(code,{sys:'bot',name:'BOT '+n}); }catch{}
   },
   async claimHost(code){
-    const d=this._assembled(code);
-    if(!d)return;
-    const act=activePlayers(d);
-    if(act.length&&act[0].uid===S.user.uid&&d.hostUid!==S.user.uid)
+    const s=this.states[code];
+    if(!s||!s.d)return;
+    const players={};
+    Object.entries(s.d.players||{}).forEach(([uid,p])=>{
+      players[uid]={...p,lastSeen:(this.hbs[code]&&this.hbs[code][uid])||p.joinedAt||0};
+    });
+    const act=activePlayers({players});
+    if(act.length&&act[0].uid===S.user.uid&&s.d.hostUid!==S.user.uid)
       await this._mutate(code,()=>({hostUid:S.user.uid}));
   },
-  /* ---------- stats & lists ---------- */
-  watchStats(uid,cb){
-    return this._watch(TP+'/p/'+uid,(t,pl)=>{ cb(pl?this._parse(pl):null); });
+  /* ---------- stats & lists (live from global feeds) ---------- */
+  seedProfile(u,publish=true){
+    const cur=this.profs[u.uid]&&this.profs[u.uid].d;
+    const p=(cur&&cur.uid===u.uid)
+      ?{...cur,name:u.name,email:u.email||cur.email||null,isGuest:!!u.isGuest}
+      :{uid:u.uid,name:u.name,email:u.email||null,games:(cur&&cur.games)||0,wins:(cur&&cur.wins)||0,
+        isGuest:!!u.isGuest,createdAt:Date.now()};
+    this.profs[u.uid]={d:p,t:Date.now()};
+    if(publish&&this.client&&this.client.connected) this._pub(TP+'/p/'+u.uid,p,{qos:1});
+    const cb=this.statCb[u.uid];
+    if(cb)cb(p);
   },
-  async leaderboard(){
-    const profs={};
-    const un=this._watch(TP+'/p/+',(t,pl)=>{ if(!pl)return; const d=this._parse(pl); if(d&&d.uid)profs[d.uid]=d; });
-    await new Promise(r=>setTimeout(r,1200));
-    un();
-    return Object.values(profs)
-      .filter(p=>(p.games||0)>0||(p.wins||0)>0)
+  _startProfLoop(){
+    if(this.profLoop)return;
+    this.profLoop=setInterval(()=>{
+      if(S.user&&!S.user.isGuest&&this.client&&this.client.connected){
+        const cur=this.profs[S.user.uid]&&this.profs[S.user.uid].d;
+        const p=(cur&&cur.uid===S.user.uid)
+          ?{...cur,name:S.user.name}
+          :{uid:S.user.uid,name:S.user.name,email:S.user.email||null,games:0,wins:0,isGuest:false,createdAt:Date.now()};
+        this.profs[S.user.uid]={d:p,t:Date.now()};
+        this._pub(TP+'/p/'+S.user.uid,p,{qos:1});
+      }
+    },15000);
+  },
+  watchStats(uid,cb){
+    this.statCb[uid]=cb;
+    const s=this.profs[uid];
+    cb(s?s.d:null);
+    return ()=>{ if(this.statCb[uid]===cb)delete this.statCb[uid]; };
+  },
+  leaderboard(){
+    return Object.values(this.profs).map(s=>s.d)
+      .filter(p=>p&&(p.games||0)>0)
       .sort((a,b)=>(b.wins||0)-(a.wins||0)).slice(0,20);
   },
+  watchLeaderboard(cb){
+    this.boardCb=cb;
+    return ()=>{ if(this.boardCb===cb)this.boardCb=null; };
+  },
+  _emitBoard(){ if(this.boardCb){ try{ this.boardCb(); }catch(e){} } },
   async recordResult({winnerId,playerIds}){
     const ids=[...new Set((playerIds||[]).filter(x=>x&&!String(x).startsWith('bot_')))];
     const nameOf=id=>(S.lobbyData&&S.lobbyData.players&&S.lobbyData.players[id])?S.lobbyData.players[id].name:'Player';
     for(const id of ids){
-      const cur=await this._fetch(TP+'/p/'+id,1100);
-      const base=(cur&&cur.uid)?cur:{uid:id,name:nameOf(id),games:0,wins:0,isGuest:true,createdAt:Date.now()};
-      this._pub(TP+'/p/'+id,{...base,games:(base.games||0)+1,wins:(base.wins||0)+(id===winnerId?1:0)});
-      await new Promise(r=>setTimeout(r,70));
+      this._pubE(TP+'/inc/'+id,{uid:id,g:1,w:id===winnerId?1:0,name:nameOf(id),iid:genCode(9)},{qos:1});
+      await sleep(60);
     }
   },
   watchLists(cb){
-    const states={};
-    const emit=()=>{
-      const w=[],pg=[];
-      Object.values(states).forEach(l=>{ if(l&&l.isPublic)(l.status==='waiting'?w:pg).push(l); });
-      cb('waiting',w); cb('playing',pg);
-    };
-    const un=this._watch(TP+'/lobby/+/state',(t,pl)=>{
-      const code=t.split('/')[2];
-      if(!pl){ delete states[code]; }
-      else{
-        const d=this._parse(pl);
-        if(d&&d.players) states[code]=d; else delete states[code];
-      }
-      emit();
-    });
-    setTimeout(emit,400);
-    return ()=>{un()};
+    this.listCb=cb;
+    this._emitLists();
+    return ()=>{ if(this.listCb===cb)this.listCb=null; };
   },
 };
 
 /* ============ app state ============ */
 let DB=null;
 let cur='auth', hb=null, lastMsg=0;
-const S={user:null,stats:null,lobbyCode:null,lobbyData:null,unlobby:null,unstats:null,unchat:null,unlists:null,
+const S={user:null,stats:null,lobbyCode:null,lobbyData:null,unlobby:null,unstats:null,unchat:null,unlists:null,unboard:null,
   chatList:[],lists:{waiting:[],playing:[]},leftSelf:false,pubMode:'public',lastBoard:[]};
 /* ============ i18n runtime ============ */
 let LANG=localStorage.getItem('nl_lang')||'fa';
@@ -989,6 +1115,7 @@ function renderLists(){
     :`<p class="sub" style="margin-top:10px">${t('noneYet')}</p>`;
 }
 const SYSK={join:'sysJoin',left:'sysLeft',kick:'sysKick',bot:'sysBot',botOut:'sysBotOut',start:'sysStart'};
+const chatTime=ts=>{ try{ return new Date(ts||Date.now()).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}); }catch{ return ''; } };
 function renderChat(list){
   S.chatList=list||[];
   const box=$('chatBox');
@@ -1000,8 +1127,8 @@ function renderChat(list){
       return `<div class="msg sys">${esc(txt)}</div>`;
     }
     if(m.kind==='emoji')
-      return `<div class="msg emoji ${m.uid===S.user.uid?'me':''}">${m.emoji||'😀'}</div>`;
-    return `<div class="msg ${m.uid===S.user.uid?'me':''}"><span class="who">${esc(m.name||'')}</span>${esc(m.text||'')}</div>`;
+      return `<div class="msg emoji ${m.uid===S.user.uid?'me':''}" title="${esc(chatTime(m.createdAt))}">${m.emoji||'😀'}</div>`;
+    return `<div class="msg ${m.uid===S.user.uid?'me':''}"><span class="who">${esc(m.name||'')} · ${esc(chatTime(m.createdAt))}</span>${esc(m.text||'')}</div>`;
   }).join('');
   if(near)box.scrollTop=box.scrollHeight;
 }
@@ -1030,6 +1157,7 @@ function renderProfile(){
 /* ============ flows ============ */
 function afterLogin(u,{skipAutoJoin=true}={}){
   S.user=u; S.stats=null;
+  DB.seedProfile(u,!u.isGuest);
   go('menu'); renderUserChip(); startStatsWatch(); startListsWatch();
   if(!skipAutoJoin) maybeAutoJoin();
 }
@@ -1056,8 +1184,15 @@ function maybeAutoJoin(){
 async function joinFlow(raw){
   const code=(raw||'').trim().toUpperCase();
   if(!/^[A-Z0-9]{6}$/.test(code)){ toast(t('codeBad'),true); return; }
-  try{ await DB.joinLobby(code); enterLobby(code); toast(t('joinedToast')); }
-  catch(e){ toastErr(e); }
+  const jb=$('btnJoin');
+  jb.disabled=true;
+  toast(t('joining'));
+  try{
+    await DB.joinLobby(code);
+    enterLobby(code);
+    toast(t('joinedToast'));
+  }catch(e){ toastErr(e); }
+  finally{ jb.disabled=false; }
 }
 function enterLobby(code){
   S.lobbyCode=code; S.lobbyData=null; S.leftSelf=false;
@@ -1068,7 +1203,7 @@ function enterLobby(code){
   renderChat([]);
   clearInterval(hb);
   const touch=()=>DB.touch(code).catch(()=>{});
-  touch(); hb=setInterval(touch,20000);
+  touch(); hb=setInterval(touch,8000);
   go('lobby');
   $('lobbyCodeEl').textContent=code;
   renderLobby();
@@ -1102,7 +1237,6 @@ async function sendChatMsg(msg){
 }
 async function leaveFlow(){
   const c=S.lobbyCode;
-  if(c&&S.user){ try{ await DB.sendChat(c,{sys:'left',name:S.user.name}); }catch{} }
   S.leftSelf=true;
   exitLobbyUI();
   try{ await DB.leaveLobby(c); }catch{}
@@ -1120,9 +1254,13 @@ async function kickFlow(uid){
   catch(e){ toastErr(e); }
 }
 function loadBoard(){
-  $('boardBody').innerHTML=`<tr><td colspan="5" class="sub">${t('loading')}</td></tr>`;
-  DB.leaderboard().then(list=>{ S.lastBoard=list; renderBoardFromCache(); })
-    .catch(()=>toast(t('backendErr'),true));
+  if(S.unboard){S.unboard();}
+  S.lastBoard=DB.leaderboard();
+  renderBoardFromCache();
+  S.unboard=DB.watchLeaderboard(()=>{
+    S.lastBoard=DB.leaderboard();
+    renderBoardFromCache();
+  });
 }
 
 /* ============ public API for the future game module ============ */
@@ -1184,10 +1322,13 @@ function wireEvents(){
   $('modePrivate').onclick=()=>{ S.pubMode='private'; $('modePrivate').classList.add('active'); $('modePublic').classList.remove('active'); };
 
   $('btnCreate').onclick=async()=>{
+    const b=$('btnCreate');
+    b.disabled=true;
     try{
       const code=await DB.createLobby(S.pubMode);
       enterLobby(code); toast(t('lobbyMade'));
     }catch(e){ toastErr(e); }
+    finally{ b.disabled=false; }
   };
   $('btnJoin').onclick=()=>joinFlow($('joinCode').value);
   $('joinCode').oninput=e=>{ e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6); };
@@ -1227,7 +1368,7 @@ function wireEvents(){
   /* board / profile */
   $('btnBoard').onclick=()=>{ go('board'); loadBoard(); };
   $('btnBoardRefresh').onclick=loadBoard;
-  $('btnBoardBack').onclick=()=>go('menu');
+  $('btnBoardBack').onclick=()=>{ if(S.unboard){S.unboard();S.unboard=null;} go('menu'); };
   $('btnProfile').onclick=()=>{ renderProfile(); go('profile'); };
   $('btnProfileBack').onclick=()=>go('menu');
   $('btnUpgrade').onclick=async()=>{
@@ -1257,6 +1398,7 @@ function wireEvents(){
   const signOutFlow=async()=>{
     if(S.lobbyCode){ const c=S.lobbyCode; exitLobbyUI(); try{await DB.leaveLobby(c)}catch{} }
     stopStats(); stopListsWatch();
+    if(S.unboard){S.unboard();S.unboard=null;}
     try{ await DB.signOut(); }catch{}
     S.user=null; S.stats=null;
     if(S.showAuthMode)S.showAuthMode('guest');
