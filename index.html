@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#060a1c">
-<meta name="description" content="NEON LOBBY — bilingual online game lobby platform: register + email verification, public/private lobbies, kick, bots, live chat & reactions, 2–16 players.">
+<meta name="description" content="NEON LOBBY — bilingual online game lobby platform: registration, public/private lobbies, kick, bots, live chat & reactions, 2–16 players, live multiplayer backend.">
 <title>NEON LOBBY — لابی بازی آنلاین</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='38' fill='none' stroke='%2300f0ff' stroke-width='8'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%23ff2ecd'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -59,7 +59,12 @@ body::after{background:radial-gradient(circle,var(--magenta),transparent 60%);bo
 @media (max-width:899px){ .chat-box{height:280px} }
 /* ---- topbar ---- */
 .topbar{position:fixed;top:0;left:50%;transform:translateX(-50%);width:100%;max-width:1180px;z-index:20;display:flex;justify-content:space-between;align-items:center;padding:12px clamp(16px,4vw,28px);background:linear-gradient(180deg,rgba(6,10,28,.85),rgba(6,10,28,0))}
+.brand-group{display:flex;align-items:center;gap:10px}
 .brand-mini{font-family:var(--font-title);letter-spacing:.18em;color:var(--muted);font-size:.8rem;text-shadow:0 0 8px rgba(0,240,255,.3)}
+.conn-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;border:1px solid rgba(255,255,255,.25)}
+.conn-dot.on{background:#34d399;box-shadow:0 0 10px rgba(52,211,153,.9)}
+.conn-dot.wait{background:#fbbf24;box-shadow:0 0 10px rgba(251,191,36,.9);animation:pulse2 1.1s ease-in-out infinite}
+.conn-dot.off{background:#f87171;box-shadow:0 0 10px rgba(248,113,113,.9)}
 .lang-btn{padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:rgba(0,240,255,.08);color:var(--cyan);cursor:pointer;font-weight:700;font-family:var(--font-body);font-size:.9rem;transition:.2s}
 .lang-btn:hover{box-shadow:0 0 18px rgba(0,240,255,.35)}
 /* ---- typography ---- */
@@ -167,8 +172,6 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
 .emoji-btn:hover{transform:scale(1.15);box-shadow:0 0 14px rgba(0,240,255,.3);background:rgba(0,240,255,.1)}
 .chat-input-row{display:flex;gap:8px;margin-top:10px}
 .chat-input-row .field{flex:1;padding:10px 14px;font-size:.95rem}
-/* ---- demo banner ---- */
-.demo-banner{margin-top:18px;border-color:rgba(255,209,102,.5);background:rgba(255,209,102,.05)}
 /* ---- toasts ---- */
 #toasts{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:50;display:flex;flex-direction:column;gap:8px;width:min(90vw,380px)}
 .toast{padding:12px 16px;border-radius:12px;background:rgba(10,15,46,.92);border:1px solid var(--line);color:var(--text);text-align:center;backdrop-filter:blur(10px);animation:fadein .25s;box-shadow:0 0 20px rgba(0,240,255,.15);font-size:.93rem;transition:opacity .4s}
@@ -179,7 +182,10 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
 <body>
 <div class="stars"></div>
 <header class="topbar">
-  <span class="brand-mini">NEON LOBBY</span>
+  <div class="brand-group">
+    <span class="brand-mini">NEON LOBBY</span>
+    <span id="connDot" class="conn-dot wait"></span>
+  </div>
   <button class="lang-btn" id="langBtn">English</button>
 </header>
 
@@ -250,10 +256,6 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
           <button id="btnBoard" class="btn" data-i18n="menuBoard"></button>
           <button id="btnProfile" class="btn violet" data-i18n="menuProfile"></button>
           <button id="btnSignOut" class="btn ghost" data-i18n="signOut"></button>
-        </div>
-        <div id="demoBanner" class="card demo-banner" hidden>
-          <p class="sub" data-i18n="demoBanner"></p>
-          <button id="demoOk" class="btn ghost mt12" data-i18n="closeBanner"></button>
         </div>
       </div>
       <div class="card" id="listsCard">
@@ -360,13 +362,6 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
     <div class="card board-card">
       <h2 class="h2" data-i18n="profileTitle"></h2>
       <div class="mt12"><span class="badge you" id="accType"></span></div>
-      <div id="verifyBox" class="warn mt12" hidden>
-        <p data-i18n="verifyBanner"></p>
-        <div class="row2 mt12">
-          <button id="btnVerifyCheck" class="btn small" data-i18n="verifyCheck"></button>
-          <button id="btnVerifyResend" class="btn small ghost" data-i18n="verifyResend"></button>
-        </div>
-      </div>
       <div class="stats">
         <div class="stat"><b id="stGames">0</b><span data-i18n="statGames"></span></div>
         <div class="stat"><b id="stWins">0</b><span data-i18n="statWins"></span></div>
@@ -413,43 +408,41 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
 
 <script type="module">
 /* ============================================================
-   NEON LOBBY v0.2 — lobby platform for the upcoming game
+   NEON LOBBY v0.3 — live multiplayer backend (zero setup)
    ------------------------------------------------------------
-   STEP 1 — FIREBASE SETUP (optional; the app runs in Demo Mode
-   without it, keeping data only in this browser):
-     1) https://console.firebase.google.com  -> Create project
-     2) Project settings -> Your apps -> Web app -> copy config
-     3) Authentication -> Sign-in method -> enable Anonymous,
-        Email/Password (verification emails are sent by Firebase)
-     4) Firestore Database -> Create database (production mode)
-     5) Paste the rules from firestore.rules (repo root)
-     6) Replace the placeholders below
+   No demo mode. Everything runs on a public MQTT broker over
+   secure WebSocket (broker.emqx.io), so lobbies, chat, kick,
+   bots and the lobby lists work in real time across devices
+   without any configuration or account on the infra side.
+
+   Topic map (prefix nlb7x9):
+     nlb7x9/lobby/<CODE>/state   retained lobby state
+     nlb7x9/lobby/<CODE>/chat    live chat + emoji + system msgs
+     nlb7x9/lobby/<CODE>/hb/<uid> retained heartbeats (presence)
+     nlb7x9/p/<uid>              retained player profile/stats
+     nlb7x9/a/<hash(email)>      retained account (salted hash)
+
+   Notes:
+   - It is a PUBLIC broker: topics are discoverable, so only
+     game data travels here (passwords are salted+hashed and
+     never sent in clear; no sensitive data is stored).
+   - The game module plugs into the GAME screen later; it only
+     needs window.GameAPI (see bottom of this file).
    ============================================================ */
-const FIREBASE_CONFIG = {
-  apiKey:            "PASTE_YOUR_API_KEY",
-  authDomain:        "PASTE_PROJECT_ID.firebaseapp.com",
-  projectId:         "PASTE_PROJECT_ID",
-  storageBucket:     "PASTE_PROJECT_ID.appspot.com",
-  messagingSenderId: "PASTE_SENDER_ID",
-  appId:             "PASTE_APP_ID"
-};
-const FIREBASE_ENABLED = FIREBASE_CONFIG.apiKey && !/PASTE|YOUR_/.test(FIREBASE_CONFIG.apiKey);
+const MQTT_URL='https://unpkg.com/mqtt@5/dist/mqtt.esm.js';
+const MQTT_BROKER='wss://broker.emqx.io:8084/mqtt';
+const TP='nlb7x9';
 
 /* ============ i18n ============ */
 const I18N = {
 fa: {
-  appSub:'لابی آنلاین با کد اختصاصی، چت زنده، ربات و آمار بازیکنان',
-  authTitle:'خوش آمدی! 👋', authSub:'وارد شو، لابی بساز یا با کد به دوستانت بپیوند.',
+  appSub:'لابی آنلاین زنده با کد اختصاصی، چت، ربات و آمار بازیکنان',
   tabGuest:'مهمان', tabLogin:'ورود', tabReg:'ثبت‌نام',
   nickLabel:'نام بازیکن', nickPh:'مثلاً: Nova', guestBtn:'ورود مهمان',
   email:'ایمیل', password:'رمز عبور', loginBtn:'ورود',
-  registerBtn:'ساخت حساب + ارسال ایمیل تایید',
-  regNote:'✉ بعد از ثبت‌نام، یک ایمیل تایید برایت فرستاده می‌شود.',
-  verifySent:'ایمیل تایید به {email} ارسال شد؛ صندوق ورودی/اسپم را چک کن.',
-  verifyBanner:'ایمیلت هنوز تایید نشده. روی لینک داخل ایمیل بزن، بعد «بررسی تایید» را بزن.',
-  verifyCheck:'بررسی تایید', verifyResend:'ارسال دوباره ایمیل',
-  verifiedOk:'ایمیل تایید شد ✓', notVerifiedYet:'هنوز تایید نشده؛ کمی صبر کن و دوباره بررسی کن.',
-  accountGuest:'حساب مهمان', accountPerm:'حساب دائمی ✓', accountUnverified:'ایمیل تایید نشده',
+  registerBtn:'ساخت حساب',
+  regNote:'ایمیل و رمز عبور یک حساب دائمی می‌سازند؛ آمار و اسمت همیشه با تو می‌ماند.',
+  accountGuest:'حساب مهمان', accountPerm:'حساب دائمی ✓',
   menuCreate:'ساخت لابی جدید', menuJoin:'پیوستن با کد', joinPh:'کد لابی، مثلاً K7X2M9',
   menuBoard:'تابلوی برترین‌ها', menuProfile:'پروفایل من', signOut:'خروج',
   modePublic:'🌍 عمومی', modePrivate:'🔒 خصوصی',
@@ -473,6 +466,7 @@ fa: {
   profileTitle:'پروفایل من', statGames:'بازی‌ها', statWins:'بردها', statRate:'نرخ برد',
   upgradeTitle:'ارتقا به حساب دائمی', upgradeSub:'با ایمیل و رمز عبور، آمار و اسمت همیشه با تو می‌ماند.',
   upgradeBtn:'ساخت حساب', upOk:'حساب ساخته شد ✓ آمارت منتقل شد',
+  accMade:'حساب ساخته شد ✓ — حالا با همان ایمیل و رمز وارد شو',
   chatTitle:'💬 چت زنده', msgPh:'پیامت را بنویس…', send:'ارسال',
   sysJoin:'{n} به لابی پیوست', sysLeft:'{n} لابی را ترک کرد', sysKick:'{n} کیک شد',
   sysBot:'ربات {n} به لابی اضافه شد', sysBotOut:'ربات {n} حذف شد', sysStart:'بازی شروع شد! 🎮',
@@ -480,24 +474,18 @@ fa: {
   lobbyNotFound:'لابی با این کد پیدا نشد',
   tryAgain:'خطا؛ دوباره تلاش کن', emailInUse:'این ایمیل قبلاً ثبت شده', noAccount:'حسابی با این ایمیل نیست',
   wrongPass:'ایمیل یا رمز اشتباه است', weakPass:'رمز باید حداقل ۶ کاراکتر باشد', emailInvalid:'ایمیل معتبر نیست',
-  tooMany:'زیاد تلاش کردی؛ کمی صبر کن', network:'خطای شبکه؛ اتصال را چک کن',
-  demoBanner:'⚠ حالت دمو: داده‌ها فقط در همین مرورگر ذخیره می‌شوند و ایمیل تایید شبیه‌سازی می‌شود. برای لابی واقعی بین دستگاه‌ها، Firebase را طبق README وصل کن.',
-  closeBanner:'فهمیدم',
-  foot:'NEON LOBBY v0.2 — آماده برای اتصال ماژول بازی · GitHub Pages'
+  backendErr:'اتصال به سرور برقرار نشد؛ اینترنت را چک کن و صفحه را رفرش کن.',
+  connOn:'سرور: متصل', connWait:'سرور: در حال اتصال…', connOff:'سرور: قطع — تلاش مجدد خودکار…',
+  foot:'NEON LOBBY v0.3 — بک‌اند زنده چندنفره · GitHub Pages'
 },
 en: {
-  appSub:'Online lobbies with unique codes, live chat, bots & player stats',
-  authTitle:'Welcome! 👋', authSub:'Sign in, create a lobby or join your friends with a code.',
+  appSub:'Live online lobbies with unique codes, chat, bots & player stats',
   tabGuest:'Guest', tabLogin:'Sign in', tabReg:'Register',
   nickLabel:'Player name', nickPh:'e.g. Nova', guestBtn:'Enter as Guest',
   email:'Email', password:'Password', loginBtn:'Sign in',
-  registerBtn:'Create account + verification email',
-  regNote:'✉ A verification email will be sent right after registration.',
-  verifySent:'Verification email sent to {email} — check inbox/spam.',
-  verifyBanner:'Your email is not verified yet. Click the link in the email, then press "Check verification".',
-  verifyCheck:'Check verification', verifyResend:'Resend email',
-  verifiedOk:'Email verified ✓', notVerifiedYet:'Not verified yet; wait a bit and check again.',
-  accountGuest:'Guest account', accountPerm:'Permanent account ✓', accountUnverified:'Email unverified',
+  registerBtn:'Create Account',
+  regNote:'Email + password create a permanent account; your name & stats always stay with you.',
+  accountGuest:'Guest account', accountPerm:'Permanent account ✓',
   menuCreate:'Create New Lobby', menuJoin:'Join with Code', joinPh:'Lobby code, e.g. K7X2M9',
   menuBoard:'Leaderboard', menuProfile:'My Profile', signOut:'Sign out',
   modePublic:'🌍 Public', modePrivate:'🔒 Private',
@@ -521,6 +509,7 @@ en: {
   profileTitle:'My Profile', statGames:'Games', statWins:'Wins', statRate:'Win rate',
   upgradeTitle:'Upgrade to Permanent Account', upgradeSub:'Keep your name & stats forever with email and password.',
   upgradeBtn:'Create Account', upOk:'Account created ✓ stats migrated',
+  accMade:'Account created ✓ — now sign in with your email and password',
   chatTitle:'💬 Live Chat', msgPh:'Type a message…', send:'Send',
   sysJoin:'{n} joined the lobby', sysLeft:'{n} left the lobby', sysKick:'{n} was kicked',
   sysBot:'Bot {n} joined the lobby', sysBotOut:'Bot {n} was removed', sysStart:'Game started! 🎮',
@@ -528,10 +517,9 @@ en: {
   lobbyNotFound:'No lobby found with this code',
   tryAgain:'Error; please try again', emailInUse:'Email already registered', noAccount:'No account with this email',
   wrongPass:'Wrong email or password', weakPass:'Password must be at least 6 characters', emailInvalid:'Invalid email',
-  tooMany:'Too many attempts; wait a moment', network:'Network error; check your connection',
-  demoBanner:'⚠ Demo mode: data stays in this browser only and email verification is simulated. Connect Firebase (see README) for real cross-device lobbies.',
-  closeBanner:'Got it',
-  foot:'NEON LOBBY v0.2 — ready for the game module · GitHub Pages'
+  backendErr:'Could not reach the server; check your connection and refresh.',
+  connOn:'Server: connected', connWait:'Server: connecting…', connOff:'Server: offline — auto retrying…',
+  foot:'NEON LOBBY v0.3 — live multiplayer backend · GitHub Pages'
 }};
 
 /* ============ small utils ============ */
@@ -540,6 +528,10 @@ const genCode=(n=6)=>Array.from({length:n},()=>ALPHA[Math.floor(Math.random()*AL
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ms=x=>x?.toMillis?.() ?? (typeof x==='number'?x:0);
 const hashStr=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return h.toString(16)};
+async function sha256(s){
+  const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+}
 const nameHue=s=>{let h=7;for(const c of String(s))h=(h*31+c.charCodeAt(0))>>>0;return h%360};
 const STALE_MS=100000;
 const MAX_PLAYERS=16, MIN_START=2, KICK_LOCK=10000;
@@ -551,426 +543,336 @@ function activePlayers(d){
     .filter(p=>p.isBot||p.lastSeen>now-STALE_MS||p.joinedAt>now-STALE_MS)
     .sort((a,b)=>a.joinedAt-b.joinedAt);
 }
-
-/* ============ Local (demo) backend ============ */
-/* demo-mode session identity: per-tab (sessionStorage) so two tabs of the
-   same browser can act as two different players; lobbies stay shared. */
+/* guest identity lives per-tab (two tabs = two players on one PC);
+   registered accounts persist in localStorage across restarts. */
 const sessUid={
   get(){try{return sessionStorage.getItem('nl_uid')}catch{return null}},
   set(v){try{sessionStorage.setItem('nl_uid',v)}catch{}},
-  del(){try{sessionStorage.removeItem('nl_uid')}catch{}},
+  del(){try{sessionStorage.removeItem('nl_uid');sessionStorage.removeItem('nl_name')}catch{}},
 };
-const LocalDB={
-  kind:'demo', lobbyCb:null, statsCb:null, chatCb:null, listsCb:null,
-  _p(){try{return JSON.parse(localStorage.getItem('nl_players')||'{}')}catch{return{}}},
-  _l(){try{return JSON.parse(localStorage.getItem('nl_lobbies')||'{}')}catch{return{}}},
-  _sp(o){localStorage.setItem('nl_players',JSON.stringify(o));this._fire()},
-  _sl(o){localStorage.setItem('nl_lobbies',JSON.stringify(o));this._fire()},
-  _fire(){
-    try{this.lobbyCb&&S.lobbyCode&&this.lobbyCb(this._l()[S.lobbyCode]||null)}catch{}
-    try{this.statsCb&&S.user&&this.statsCb(this._p()[S.user.uid]||null)}catch{}
-    try{this.chatCb&&S.lobbyCode&&this.chatCb((this._l()[S.lobbyCode]||{}).chat||[])}catch{}
-    try{if(this.listsCb){const ls=this._l();const w=[],pg=[];
-      Object.values(ls).forEach(l=>{if(l.isPublic)(l.status==='waiting'?w:pg).push(l)});
-      this.listsCb('waiting',w);this.listsCb('playing',pg);}}catch{}
-    try{bc&&bc.postMessage(1)}catch{}
+const sessName={
+  get(){try{return sessionStorage.getItem('nl_name')}catch{return null}},
+  set(v){try{sessionStorage.setItem('nl_name',v)}catch{}},
+};
+function persistUid(uid,name){
+  sessUid.set(uid); sessName.set(name||'');
+  try{ localStorage.setItem('nl_uid',uid); localStorage.setItem('nl_name',name||''); }catch{}
+}
+function clearPersistUid(){
+  sessUid.del();
+  try{ localStorage.removeItem('nl_uid'); localStorage.removeItem('nl_name'); }catch{}
+}
+/* ============ live MQTT backend (real, cross-device, zero setup) ============ */
+const MqttDB={
+  kind:'mqtt', client:null, routes:[], st:{}, revs:{}, hbMap:{}, asmCb:{}, chatBuf:{},
+  async init(){
+    const mod=await import(MQTT_URL);
+    const mqtt=mod.default||mod;
+    this.client=mqtt.connect(MQTT_BROKER,{
+      clientId:'nlb_'+genCode(10)+Date.now().toString(36),
+      clean:true, keepalive:30, reconnectPeriod:2500, connectTimeout:10000
+    });
+    this.client.on('connect',()=>setStatus('on'));
+    this.client.on('reconnect',()=>setStatus('wait'));
+    this.client.on('close',()=>setStatus('off'));
+    this.client.on('offline',()=>setStatus('off'));
+    this.client.on('error',()=>setStatus('off'));
+    this.client.on('message',(topic,payload)=>{
+      const pl=payload&&payload.length?payload.toString():'';
+      for(const r of [...this.routes]){
+        if(r.re.test(topic)){ try{ r.cb(topic,pl); }catch(e){ console.warn('route err',e); } }
+      }
+    });
+    await new Promise((res,rej)=>{
+      if(this.client.connected) return res();
+      const to=setTimeout(()=>rej(new Error('backendErr')),9000);
+      this.client.once('connect',()=>{clearTimeout(to);res();});
+      this.client.once('error',()=>{clearTimeout(to);rej(new Error('backendErr'));});
+    });
   },
+  _re(topic){
+    const parts=topic.split('/').map(p=>p==='+'?'[^/]+':p==='#'?'.*':p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+    return new RegExp('^'+parts.join('/')+'$');
+  },
+  _watch(topic,cb){
+    const r={topic,re:this._re(topic),cb};
+    this.routes.push(r);
+    try{ this.client.subscribe(topic).catch(()=>{}); }catch{}
+    return ()=>{ this.routes=this.routes.filter(x=>x!==r); try{ this.client.unsubscribe(topic).catch(()=>{}); }catch{} };
+  },
+  _parse(pl){ try{ return JSON.parse(pl); }catch{ return null; } },
+  _pub(topic,obj){
+    const s=(obj===null||obj===undefined)?'':JSON.stringify(obj);
+    try{ this.client.publish(topic,s,{retain:true}); }catch(e){ console.warn('pub',e); }
+  },
+  _pubE(topic,obj){ try{ this.client.publish(topic,JSON.stringify(obj),{retain:false}); }catch(e){ console.warn('pub',e); } },
+  _fetch(topic,ms=1600){
+    return new Promise(res=>{
+      let done=false;
+      const un=this._watch(topic,(t,pl)=>{
+        if(!pl||done)return;
+        done=true; un(); res(this._parse(pl));
+      });
+      setTimeout(()=>{ if(!done){ done=true; un(); res(null); } },ms);
+    });
+  },
+  /* ---------- auth ---------- */
   async signInGuest(name){
-    let uid=sessUid.get(); const ps=this._p();
-    if(!uid||!ps[uid]) uid='g_'+genCode(10);
-    if(ps[uid]) ps[uid].name=name;
-    else ps[uid]={name,games:0,wins:0,isGuest:true,createdAt:Date.now()};
-    sessUid.set(uid); this._sp(ps);
-    return {uid,name,isGuest:true,emailVerified:null};
+    let uid=sessUid.get();
+    if(!uid||!uid.startsWith('g_')) uid='g_'+genCode(10);
+    persistUid(uid,name);
+    return {uid,name,email:null,isGuest:true,emailVerified:null};
   },
   async register(name,email,pass){
-    const accs=JSON.parse(localStorage.getItem('nl_accounts')||'{}');
-    const key='em_'+hashStr(email.toLowerCase());
-    if(accs[key]) throw new Error('emailInUse');
+    const key=TP+'/a/'+hashStr(email.toLowerCase());
+    const ex=await this._fetch(key,1700);
+    if(ex&&ex.uid) throw new Error('emailInUse');
     const uid='a_'+genCode(10);
-    accs[key]={uid,ph:hashStr(email.toLowerCase()+'|'+pass)};
-    localStorage.setItem('nl_accounts',JSON.stringify(accs));
-    const ps=this._p();
-    ps[uid]={name,email,games:0,wins:0,isGuest:false,emailVerified:false,createdAt:Date.now()};
-    sessUid.set(uid); this._sp(ps);
-    return {uid,name,email,isGuest:false,emailVerified:false};
+    const salt=genCode(12);
+    const hash=await sha256(salt+'|'+pass);
+    this._pub(key,{uid,salt,hash});
+    this._pub(TP+'/p/'+uid,{uid,name,email,games:0,wins:0,isGuest:false,createdAt:Date.now()});
+    persistUid(uid,name);
+    return {uid,name,email,isGuest:false,emailVerified:null};
   },
   async signInEmail(email,pass){
-    const accs=JSON.parse(localStorage.getItem('nl_accounts')||'{}');
-    const key='em_'+hashStr(email.toLowerCase()); const a=accs[key];
-    if(!a) throw new Error('noAccount');
-    if(a.ph!==hashStr(email.toLowerCase()+'|'+pass)) throw new Error('wrongPass');
-    const ps=this._p(); const p=ps[a.uid];
-    if(!p) throw new Error('noAccount');
-    sessUid.set(a.uid); this._sp(ps);
-    return {uid:a.uid,name:p.name,email,isGuest:false,emailVerified:p.emailVerified===true};
+    const key=TP+'/a/'+hashStr(email.toLowerCase());
+    const acc=await this._fetch(key,1700);
+    if(!acc||!acc.uid) throw new Error('noAccount');
+    const hash=await sha256(acc.salt+'|'+pass);
+    if(hash!==acc.hash) throw new Error('wrongPass');
+    const uid=acc.uid;
+    let prof=await this._fetch(TP+'/p/'+uid,1600);
+    if(!prof){
+      prof={uid,name:(email.split('@')[0]||'Player').slice(0,16),email,games:0,wins:0,isGuest:false,createdAt:Date.now()};
+      this._pub(TP+'/p/'+uid,prof);
+    }
+    persistUid(uid,prof.name);
+    return {uid,name:prof.name,email,isGuest:false,emailVerified:null};
   },
   async upgrade(email,pass){
     const old=S.user;
-    const accs=JSON.parse(localStorage.getItem('nl_accounts')||'{}');
-    const key='em_'+hashStr(email.toLowerCase());
-    if(accs[key]) throw new Error('emailInUse');
-    const ps=this._p(); const p=ps[old.uid];
-    if(!p) throw new Error('tryAgain');
+    const key=TP+'/a/'+hashStr(email.toLowerCase());
+    const ex=await this._fetch(key,1700);
+    if(ex&&ex.uid) throw new Error('emailInUse');
+    const oldProf=await this._fetch(TP+'/p/'+old.uid,1300);
     const uid='a_'+genCode(10);
-    accs[key]={uid,ph:hashStr(email.toLowerCase()+'|'+pass)};
-    localStorage.setItem('nl_accounts',JSON.stringify(accs));
-    ps[uid]={...p,email,emailVerified:false,isGuest:false}; delete ps[old.uid];
-    sessUid.set(uid); this._sp(ps);
-    return {uid,name:p.name,email,isGuest:false,emailVerified:false};
+    const salt=genCode(12);
+    const hash=await sha256(salt+'|'+pass);
+    this._pub(key,{uid,salt,hash});
+    this._pub(TP+'/p/'+uid,{uid,name:old.name,email,
+      games:(oldProf&&oldProf.games)||0,wins:(oldProf&&oldProf.wins)||0,
+      isGuest:false,createdAt:(oldProf&&oldProf.createdAt)||Date.now()});
+    this._pub(TP+'/p/'+old.uid,null);
+    persistUid(uid,old.name);
+    return {uid,name:old.name,email,isGuest:false,emailVerified:null};
   },
-  async resendVerification(){},
-  async checkVerification(){
-    const uid=sessUid.get(); const ps=this._p();
-    if(ps[uid]) ps[uid].emailVerified=true;
-    this._sp(ps); return true;
+  async signOut(){ clearPersistUid(); },
+  async restore(){
+    let uid=sessUid.get();
+    if(!uid){ try{ uid=localStorage.getItem('nl_uid'); }catch{} }
+    if(!uid)return;
+    let name0=sessName.get();
+    if(!name0){ try{ name0=localStorage.getItem('nl_name'); }catch{} }
+    name0=name0||'Player';
+    const prof=await this._fetch(TP+'/p/'+uid,1700);
+    if(prof&&prof.uid){
+      persistUid(uid,prof.name||name0);
+      afterLogin({uid,name:prof.name||name0,email:prof.email||null,isGuest:prof.isGuest!==false,emailVerified:null},{skipAutoJoin:false});
+      return;
+    }
+    if(uid.startsWith('g_')){
+      afterLogin({uid,name:name0,email:null,isGuest:true,emailVerified:null},{skipAutoJoin:false});
+    }
   },
-  async signOut(){ sessUid.del(); },
-  restore(){
-    const uid=sessUid.get(); if(!uid)return;
-    const p=this._p()[uid];
-    if(p) afterLogin(S.user={uid,name:p.name,email:p.email||null,isGuest:p.isGuest!==false,emailVerified:p.isGuest!==false?(p.emailVerified===true):null},{skipAutoJoin:false});
+  /* ---------- lobby core ---------- */
+  _assembled(code){
+    const st=this.st[code];
+    if(st===undefined||st===null)return st;
+    const players={};
+    Object.entries(st.players||{}).forEach(([uid,p])=>{
+      players[uid]={...p,lastSeen:(this.hbMap[code]&&this.hbMap[code][uid])||p.joinedAt||0};
+    });
+    return {...st,players};
+  },
+  _reemit(code){
+    const cb=this.asmCb[code];
+    if(!cb)return;
+    const d=this._assembled(code);
+    cb(d===undefined?null:d);
   },
   async createLobby(mode){
-    const ls=this._l(); let code;
-    do{code=genCode()}while(ls[code]);
-    ls[code]={code,hostUid:S.user.uid,status:'waiting',isPublic:mode==='public',createdAt:Date.now(),
-      kicked:{},chat:[],
-      players:{[S.user.uid]:{name:S.user.name,joinedAt:Date.now(),lastSeen:Date.now()}}};
-    this._sl(ls); return code;
+    const code=genCode();
+    this._pub(TP+'/lobby/'+code+'/state',{code,hostUid:S.user.uid,status:'waiting',
+      isPublic:mode==='public',createdAt:Date.now(),kicked:{},rev:1,
+      players:{[S.user.uid]:{name:S.user.name,joinedAt:Date.now(),isBot:false}}});
+    await this._touchPub(code);
+    return code;
   },
   async joinLobby(code){
-    const ls=this._l(); const l=ls[code];
-    if(!l) throw new Error('lobbyNotFound');
-    const k=l.kicked&&l.kicked[S.user.uid];
+    const st=await this._fetch(TP+'/lobby/'+code+'/state',1900);
+    if(!st||!st.players) throw new Error('lobbyNotFound');
+    const k=st.kicked&&st.kicked[S.user.uid];
     if(k){
       const rem=Math.ceil((KICK_LOCK-(Date.now()-k))/1000);
       if(rem>0){const e=new Error('kickedWait'); e.s=rem; throw e;}
     }
-    const member=l.players&&l.players[S.user.uid];
-    if(l.status!=='waiting'&&!member) throw new Error('lobbyStarted');
-    if(!member&&Object.keys(l.players||{}).length>=MAX_PLAYERS) throw new Error('lobbyFull');
-    if(member){ l.players[S.user.uid].lastSeen=Date.now(); }
-    else{
-      l.players[S.user.uid]={name:S.user.name,joinedAt:Date.now(),lastSeen:Date.now()};
-      l.chat.push({sys:'join',name:S.user.name,createdAt:Date.now()});
-      if(l.chat.length>80)l.chat.splice(0,l.chat.length-80);
+    const member=!!st.players[S.user.uid];
+    if(st.status!=='waiting'&&!member) throw new Error('lobbyStarted');
+    if(!member&&Object.keys(st.players).length>=MAX_PLAYERS) throw new Error('lobbyFull');
+    if(!member){
+      this._pub(TP+'/lobby/'+code+'/state',{...st,rev:(st.rev||0)+1,
+        players:{...st.players,[S.user.uid]:{name:S.user.name,joinedAt:Date.now(),isBot:false}}});
+      this._pubE(TP+'/lobby/'+code+'/chat',{sys:'join',name:S.user.name});
     }
-    this._sl(ls);
+    await this._touchPub(code);
   },
-  watchLobby(code,cb){ this.lobbyCb=cb; return ()=>{this.lobbyCb=null}; },
-  async touch(code){
-    const ls=this._l(); const l=ls[code];
-    if(l&&l.players&&l.players[S.user.uid]){l.players[S.user.uid].lastSeen=Date.now(); this._sl(ls);}
+  watchLobby(code,cb){
+    this.st[code]=undefined; this.revs[code]=0; this.hbMap[code]={}; this.asmCb[code]=cb;
+    let got=false;
+    const un1=this._watch(TP+'/lobby/'+code+'/state',(t,pl)=>{
+      const d=pl?this._parse(pl):null;
+      if(d){
+        if((d.rev||0)<(this.revs[code]||0))return;
+        this.revs[code]=d.rev||0; this.st[code]=d;
+      }else{
+        this.st[code]=null;
+      }
+      got=true; this._reemit(code);
+    });
+    const un2=this._watch(TP+'/lobby/'+code+'/hb/+',(t,pl)=>{
+      const uid=t.split('/').pop();
+      if(!pl){ if(this.hbMap[code][uid])delete this.hbMap[code][uid]; }
+      else{ const d=this._parse(pl); if(d)this.hbMap[code][uid]=d.t||Date.now(); }
+      this._reemit(code);
+    });
+    const to=setTimeout(()=>{ if(!got&&this.st[code]===undefined){ this.st[code]=null; cb(null); } },2100);
+    return ()=>{ clearTimeout(to); un1(); un2(); this.asmCb[code]=null; delete this.st[code]; delete this.hbMap[code]; };
   },
-  async sendChat(code,msg){
-    const ls=this._l(); const l=ls[code]; if(!l)return;
-    l.chat.push({...msg,createdAt:Date.now()});
-    if(l.chat.length>80)l.chat.splice(0,l.chat.length-80);
-    this._sl(ls);
+  async _touchPub(code){ this._pub(TP+'/lobby/'+code+'/hb/'+S.user.uid,{t:Date.now()}); },
+  async touch(code){ await this._touchPub(code); },
+  async sendChat(code,msg){ this._pubE(TP+'/lobby/'+code+'/chat',msg); },
+  watchChat(code,cb){
+    this.chatBuf[code]=[];
+    const un=this._watch(TP+'/lobby/'+code+'/chat',(t,pl)=>{
+      if(!pl)return;
+      const d=this._parse(pl);
+      if(!d)return;
+      const buf=this.chatBuf[code];
+      d.createdAt=Date.now();
+      buf.push(d);
+      if(buf.length>60)buf.splice(0,buf.length-60);
+      cb([...buf]);
+    });
+    return ()=>{ un(); delete this.chatBuf[code]; };
   },
-  watchChat(code,cb){ this.chatCb=cb; return ()=>{this.chatCb=null}; },
-  async startGame(code){ const ls=this._l(); if(ls[code]){ls[code].status='playing'; this._sl(ls);} },
-  async resetGame(code){ const ls=this._l(); if(ls[code]){ls[code].status='waiting'; this._sl(ls);} },
-  async closeLobby(code){ const ls=this._l(); delete ls[code]; this._sl(ls); },
+  async _mutate(code,fn){
+    let cur=this.st[code];
+    if(cur===undefined||cur===null) cur=await this._fetch(TP+'/lobby/'+code+'/state',1600);
+    if(!cur||!cur.players) throw new Error('lobbyClosed');
+    const ns={...cur,...fn(cur),rev:(cur.rev||0)+1};
+    this._pub(TP+'/lobby/'+code+'/state',ns);
+    return ns;
+  },
+  async startGame(code){ await this._mutate(code,()=>({status:'playing'})); },
+  async resetGame(code){ await this._mutate(code,()=>({status:'waiting'})); },
+  async closeLobby(code){
+    this._pub(TP+'/lobby/'+code+'/state',null);
+    this._pub(TP+'/lobby/'+code+'/hb/'+S.user.uid,null);
+  },
   async leaveLobby(code){
-    const ls=this._l(); const l=ls[code]; if(!l)return;
-    if(l.players) delete l.players[S.user.uid];
-    if(l.hostUid===S.user.uid) delete ls[code];
-    this._sl(ls);
+    const me=S.user.uid;
+    let cur2=this.st[code];
+    if(cur2===undefined||cur2===null) cur2=await this._fetch(TP+'/lobby/'+code+'/state',1500);
+    if(cur2&&cur2.hostUid===me){ await this.closeLobby(code); return; }
+    if(cur2&&cur2.players&&cur2.players[me]){
+      const ns={...cur2,rev:(cur2.rev||0)+1,players:{...cur2.players}};
+      delete ns.players[me];
+      this._pub(TP+'/lobby/'+code+'/state',ns);
+    }
+    this._pub(TP+'/lobby/'+code+'/hb/'+me,null);
   },
   async kick(code,uid,bot,name){
-    const ls=this._l(); const l=ls[code];
-    if(!l||!l.players||!l.players[uid])return;
-    delete l.players[uid];
-    if(!bot){
-      l.kicked=l.kicked||{}; l.kicked[uid]=Date.now();
-      l.chat.push({sys:'kick',name:name||'?',createdAt:Date.now()});
-    }
-    this._sl(ls);
+    const ns=await this._mutate(code,st=>{
+      const players={...st.players};
+      delete players[uid];
+      const up={players};
+      if(!bot){
+        const kicked={...(st.kicked||{}),[uid]:Date.now()};
+        up.kicked=Object.fromEntries(Object.entries(kicked).sort((a,b)=>b[1]-a[1]).slice(0,20));
+      }
+      return up;
+    });
+    this._pub(TP+'/lobby/'+code+'/hb/'+uid,null);
+    if(!bot) this._pubE(TP+'/lobby/'+code+'/chat',{sys:'kick',name:name||'?'});
+    return ns;
   },
   async addBot(code){
-    const ls=this._l(); const l=ls[code]; if(!l)return;
-    if(Object.keys(l.players||{}).length>=MAX_PLAYERS) throw new Error('lobbyFull');
-    let n=1; while(l.players['bot_'+n])n++;
-    l.players['bot_'+n]={name:'🤖 BOT '+n,isBot:true,joinedAt:Date.now(),lastSeen:Date.now()};
-    l.chat.push({sys:'bot',name:'BOT '+n,createdAt:Date.now()});
-    this._sl(ls);
+    let cur=this.st[code];
+    if(cur===undefined||cur===null) cur=await this._fetch(TP+'/lobby/'+code+'/state',1600);
+    if(!cur||!cur.players) throw new Error('lobbyClosed');
+    if(Object.keys(cur.players).length>=MAX_PLAYERS) throw new Error('lobbyFull');
+    let n=1; while(cur.players['bot_'+n])n++;
+    this._pub(TP+'/lobby/'+code+'/state',{...cur,rev:(cur.rev||0)+1,
+      players:{...cur.players,['bot_'+n]:{name:'🤖 BOT '+n,isBot:true,joinedAt:Date.now()}}});
+    this._pubE(TP+'/lobby/'+code+'/chat',{sys:'bot',name:'BOT '+n});
   },
   async claimHost(code){
-    const ls=this._l(); const l=ls[code]; if(!l)return;
-    const act=activePlayers(l);
-    if(act.length&&act[0].uid===S.user.uid&&l.hostUid!==S.user.uid){l.hostUid=S.user.uid; this._sl(ls);}
+    const d=this._assembled(code);
+    if(!d)return;
+    const act=activePlayers(d);
+    if(act.length&&act[0].uid===S.user.uid&&d.hostUid!==S.user.uid)
+      await this._mutate(code,()=>({hostUid:S.user.uid}));
   },
-  watchStats(uid,cb){ this.statsCb=cb; return ()=>{this.statsCb=null}; },
+  /* ---------- stats & lists ---------- */
+  watchStats(uid,cb){
+    return this._watch(TP+'/p/'+uid,(t,pl)=>{ cb(pl?this._parse(pl):null); });
+  },
   async leaderboard(){
-    return Object.entries(this._p()).map(([uid,p])=>({uid,...p}))
+    const profs={};
+    const un=this._watch(TP+'/p/+',(t,pl)=>{ if(!pl)return; const d=this._parse(pl); if(d&&d.uid)profs[d.uid]=d; });
+    await new Promise(r=>setTimeout(r,1200));
+    un();
+    return Object.values(profs)
+      .filter(p=>(p.games||0)>0||(p.wins||0)>0)
       .sort((a,b)=>(b.wins||0)-(a.wins||0)).slice(0,20);
   },
   async recordResult({winnerId,playerIds}){
-    const ps=this._p();
-    (playerIds||[]).forEach(id=>{ if(ps[id]) ps[id].games=(ps[id].games||0)+1; });
-    if(ps[winnerId]) ps[winnerId].wins=(ps[winnerId].wins||0)+1;
-    this._sp(ps);
-  },
-  watchLists(cb){ this.listsCb=cb; this._fire(); return ()=>{this.listsCb=null}; },
-};
-/* ============ Firebase backend ============ */
-const FB_SDK='https://www.gstatic.com/firebasejs/10.12.2/';
-const FirebaseDB={
-  kind:'fb', auth:null, db:null, m:{}, lobbyCb:null, statsCb:null, chatCb:null, listsCb:null,
-  async init(){
-    const [A,BA,BF]=await Promise.all([
-      import(FB_SDK+'firebase-app.js'),
-      import(FB_SDK+'firebase-auth.js'),
-      import(FB_SDK+'firebase-firestore.js')
-    ]);
-    this.m={A,BA,BF};
-    const app=A.initializeApp(FIREBASE_CONFIG);
-    this.auth=BA.getAuth(app);
-    this.db=BF.getFirestore(app);
-  },
-  async signInGuest(name){
-    const {signInAnonymously}=this.m.BA;
-    const {doc,getDoc,setDoc,updateDoc,serverTimestamp}=this.m.BF;
-    const cred=await signInAnonymously(this.auth);
-    const uid=cred.user.uid, ref=doc(this.db,'players',uid), snap=await getDoc(ref);
-    let isGuest=true;
-    if(snap.exists()){
-      await updateDoc(ref,{name});
-      isGuest=snap.data().isGuest!==false;
-    }else{
-      await setDoc(ref,{name,games:0,wins:0,isGuest:true,createdAt:serverTimestamp()});
+    const ids=[...new Set((playerIds||[]).filter(x=>x&&!String(x).startsWith('bot_')))];
+    const nameOf=id=>(S.lobbyData&&S.lobbyData.players&&S.lobbyData.players[id])?S.lobbyData.players[id].name:'Player';
+    for(const id of ids){
+      const cur=await this._fetch(TP+'/p/'+id,1100);
+      const base=(cur&&cur.uid)?cur:{uid:id,name:nameOf(id),games:0,wins:0,isGuest:true,createdAt:Date.now()};
+      this._pub(TP+'/p/'+id,{...base,games:(base.games||0)+1,wins:(base.wins||0)+(id===winnerId?1:0)});
+      await new Promise(r=>setTimeout(r,70));
     }
-    return {uid,name,email:null,isGuest,emailVerified:null};
-  },
-  async register(name,email,pass){
-    const {createUserWithEmailAndPassword,sendEmailVerification}=this.m.BA;
-    const {doc,setDoc,serverTimestamp}=this.m.BF;
-    const cred=await createUserWithEmailAndPassword(this.auth,email,pass);
-    try{ await sendEmailVerification(cred.user); }catch(e){ console.warn('verify mail',e); }
-    await setDoc(doc(this.db,'players',cred.user.uid),
-      {name,email,games:0,wins:0,isGuest:false,emailVerified:false,createdAt:serverTimestamp()});
-    return {uid:cred.user.uid,name,email,isGuest:false,emailVerified:false};
-  },
-  async signInEmail(email,pass){
-    const {signInWithEmailAndPassword}=this.m.BA;
-    const {doc,getDoc,setDoc,updateDoc,serverTimestamp}=this.m.BF;
-    const cred=await signInWithEmailAndPassword(this.auth,email,pass);
-    const uid=cred.user.uid, ref=doc(this.db,'players',uid), snap=await getDoc(ref);
-    if(!snap.exists()){
-      const name=(email.split('@')[0]||'Player').slice(0,16);
-      await setDoc(ref,{name,email,games:0,wins:0,isGuest:false,
-        emailVerified:cred.user.emailVerified,createdAt:serverTimestamp()});
-      return {uid,name,email,isGuest:false,emailVerified:cred.user.emailVerified};
-    }
-    const d=snap.data();
-    if(cred.user.emailVerified&&!d.emailVerified){
-      try{ await updateDoc(ref,{emailVerified:true}); }catch{}
-    }
-    return {uid,name:d.name||'Player',email,isGuest:false,
-      emailVerified:cred.user.emailVerified||d.emailVerified===true};
-  },
-  async upgrade(email,pass){
-    const {createUserWithEmailAndPassword,sendEmailVerification}=this.m.BA;
-    const {doc,getDoc,setDoc,deleteDoc}=this.m.BF;
-    const old=S.user;
-    const cred=await createUserWithEmailAndPassword(this.auth,email,pass);
-    const uid=cred.user.uid;
-    const oldRef=doc(this.db,'players',old.uid), snap=await getDoc(oldRef);
-    const base=snap.exists()?snap.data():{name:old.name,games:0,wins:0};
-    await setDoc(doc(this.db,'players',uid),
-      {...base,name:base.name||old.name,email,isGuest:false,emailVerified:false});
-    if(snap.exists()) await deleteDoc(oldRef);
-    try{ await sendEmailVerification(cred.user); }catch(e){ console.warn('verify mail',e); }
-    return {uid,name:base.name||old.name,email,isGuest:false,emailVerified:false};
-  },
-  async resendVerification(){
-    const {sendEmailVerification}=this.m.BA;
-    await sendEmailVerification(this.auth.currentUser);
-  },
-  async checkVerification(){
-    const {reload}=this.m.BA;
-    await reload(this.auth.currentUser);
-    const ev=this.auth.currentUser.emailVerified;
-    if(ev&&S.user){
-      const {doc,updateDoc}=this.m.BF;
-      try{ await updateDoc(doc(this.db,'players',S.user.uid),{emailVerified:true}); }catch{}
-    }
-    return ev;
-  },
-  async signOut(){ const {signOut}=this.m.BA; await signOut(this.auth); },
-  async createLobby(mode){
-    const {doc,getDoc,setDoc,serverTimestamp}=this.m.BF;
-    for(let i=0;i<8;i++){
-      const code=genCode(), ref=doc(this.db,'lobbies',code), snap=await getDoc(ref);
-      if(snap.exists()) continue;
-      await setDoc(ref,{code,hostUid:S.user.uid,status:'waiting',
-        isPublic:mode==='public',createdAt:serverTimestamp(),kicked:{},
-        players:{[S.user.uid]:{name:S.user.name,joinedAt:serverTimestamp(),lastSeen:serverTimestamp()}}});
-      return code;
-    }
-    throw new Error('tryAgain');
-  },
-  async joinLobby(code){
-    const {doc,getDoc,updateDoc,serverTimestamp,collection,addDoc}=this.m.BF;
-    const ref=doc(this.db,'lobbies',code), snap=await getDoc(ref);
-    if(!snap.exists()) throw new Error('lobbyNotFound');
-    const d=snap.data();
-    const k=d.kicked&&d.kicked[S.user.uid];
-    if(k){
-      const rem=Math.ceil((KICK_LOCK-(Date.now()-ms(k)))/1000);
-      if(rem>0){const e=new Error('kickedWait'); e.s=rem; throw e;}
-    }
-    const member=d.players&&d.players[S.user.uid];
-    if(d.status!=='waiting'&&!member) throw new Error('lobbyStarted');
-    if(!member&&Object.keys(d.players||{}).length>=MAX_PLAYERS) throw new Error('lobbyFull');
-    if(member){
-      await updateDoc(ref,{[`players.${S.user.uid}.lastSeen`]:serverTimestamp()});
-    }else{
-      await updateDoc(ref,{[`players.${S.user.uid}`]:{name:S.user.name,joinedAt:serverTimestamp(),lastSeen:serverTimestamp()}});
-      try{
-        await addDoc(collection(this.db,'lobbies',code,'chat'),
-          {sys:'join',name:S.user.name,createdAt:serverTimestamp()});
-      }catch(e){ console.warn('sys msg',e); }
-    }
-  },
-  watchLobby(code,cb){
-    const {onSnapshot,doc}=this.m.BF;
-    return onSnapshot(doc(this.db,'lobbies',code),s=>cb(s.exists()?s.data({serverTimestamps:'estimate'}):null),e=>{console.warn('lobby snapshot error',e)});
-  },
-  async touch(code){
-    const {doc,updateDoc,serverTimestamp}=this.m.BF;
-    await updateDoc(doc(this.db,'lobbies',code),{[`players.${S.user.uid}.lastSeen`]:serverTimestamp()});
-  },
-  async sendChat(code,msg){
-    const {collection,addDoc,serverTimestamp}=this.m.BF;
-    await addDoc(collection(this.db,'lobbies',code,'chat'),{...msg,createdAt:serverTimestamp()});
-  },
-  watchChat(code,cb){
-    const {collection,query,orderBy,limit,onSnapshot}=this.m.BF;
-    return onSnapshot(
-      query(collection(this.db,'lobbies',code,'chat'),orderBy('createdAt','desc'),limit(60)),
-      s=>cb(s.docs.map(x=>({id:x.id,...x.data({serverTimestamps:'estimate'})})).reverse()),
-      e=>console.warn('chat snapshot error',e));
-  },
-  async startGame(code){
-    const {doc,updateDoc,serverTimestamp}=this.m.BF;
-    await updateDoc(doc(this.db,'lobbies',code),{status:'playing',startedAt:serverTimestamp()});
-  },
-  async resetGame(code){
-    const {doc,updateDoc}=this.m.BF;
-    await updateDoc(doc(this.db,'lobbies',code),{status:'waiting'});
-  },
-  async closeLobby(code){
-    const {doc,deleteDoc}=this.m.BF;
-    await deleteDoc(doc(this.db,'lobbies',code));
-  },
-  async leaveLobby(code){
-    const {doc,deleteDoc,updateDoc,deleteField}=this.m.BF;
-    const ref=doc(this.db,'lobbies',code);
-    if(S.lobbyData&&S.lobbyData.hostUid===S.user.uid) await deleteDoc(ref);
-    else await updateDoc(ref,{[`players.${S.user.uid}`]:deleteField()});
-  },
-  async kick(code,uid,bot,name){
-    const {doc,updateDoc,serverTimestamp,deleteField,collection,addDoc}=this.m.BF;
-    const ref=doc(this.db,'lobbies',code);
-    const up={[`players.${uid}`]:deleteField()};
-    if(!bot) up[`kicked.${uid}`]=serverTimestamp();
-    await updateDoc(ref,up);
-    if(!bot){
-      try{
-        await addDoc(collection(this.db,'lobbies',code,'chat'),
-          {sys:'kick',name:name||'?',createdAt:serverTimestamp()});
-      }catch(e){ console.warn('sys msg',e); }
-    }
-  },
-  async addBot(code){
-    const {doc,getDoc,updateDoc,serverTimestamp,collection,addDoc}=this.m.BF;
-    const ref=doc(this.db,'lobbies',code);
-    const snap=await getDoc(ref);
-    if(!snap.exists())return;
-    const players=snap.data().players||{};
-    if(Object.keys(players).length>=MAX_PLAYERS) throw new Error('lobbyFull');
-    let n=1; while(players['bot_'+n])n++;
-    await updateDoc(ref,{[`players.bot_${n}`]:{name:'🤖 BOT '+n,isBot:true,joinedAt:serverTimestamp(),lastSeen:serverTimestamp()}});
-    try{
-      await addDoc(collection(this.db,'lobbies',code,'chat'),
-        {sys:'bot',name:'BOT '+n,createdAt:serverTimestamp()});
-    }catch(e){ console.warn('sys msg',e); }
-  },
-  async claimHost(code){
-    const {doc,runTransaction}=this.m.BF;
-    const ref=doc(this.db,'lobbies',code);
-    await runTransaction(this.db,async tx=>{
-      const s=await tx.get(ref); if(!s.exists())return;
-      const d=s.data({serverTimestamps:'estimate'}), act=activePlayers(d);
-      if(act.length&&act[0].uid===S.user.uid&&d.hostUid!==S.user.uid) tx.update(ref,{hostUid:S.user.uid});
-    });
-  },
-  watchStats(uid,cb){
-    const {onSnapshot,doc}=this.m.BF;
-    return onSnapshot(doc(this.db,'players',uid),s=>cb(s.data()));
-  },
-  async leaderboard(){
-    const {collection,query,orderBy,limit,getDocs}=this.m.BF;
-    const q=query(collection(this.db,'players'),orderBy('wins','desc'),limit(20));
-    const s=await getDocs(q);
-    return s.docs.map(d=>({uid:d.id,...d.data()}));
-  },
-  async recordResult({winnerId,playerIds}){
-    const {doc,writeBatch,increment}=this.m.BF;
-    const b=writeBatch(this.db);
-    (playerIds||[]).forEach(id=>{
-      const ref=doc(this.db,'players',id);
-      if(id===winnerId) b.update(ref,{games:increment(1),wins:increment(1)});
-      else b.update(ref,{games:increment(1)});
-    });
-    await b.commit();
   },
   watchLists(cb){
-    const {collection,query,where,onSnapshot}=this.m.BF;
-    const base=collection(this.db,'lobbies');
-    const map=s=>s.docs.map(x=>({id:x.id,...x.data({serverTimestamps:'estimate'})}));
-    const u1=onSnapshot(query(base,where('isPublic','==',true),where('status','==','waiting')),s=>cb('waiting',map(s)));
-    const u2=onSnapshot(query(base,where('isPublic','==',true),where('status','==','playing')),s=>cb('playing',map(s)));
-    return ()=>{u1();u2()};
-  },
-  restore(){
-    const {onAuthStateChanged}=this.m.BA;
-    const {doc,getDoc,setDoc,updateDoc,serverTimestamp}=this.m.BF;
-    return new Promise(res=>{
-      const un=onAuthStateChanged(this.auth,async u=>{
-        un();
-        if(u){
-          const ref=doc(this.db,'players',u.uid), snap=await getDoc(ref);
-          if(snap.exists()){
-            const d=snap.data();
-            if(u.emailVerified&&!d.emailVerified){ try{await updateDoc(ref,{emailVerified:true});}catch{} }
-            S.user={uid:u.uid,name:d.name||'Player',email:d.email||null,
-              isGuest:d.isGuest!==false,emailVerified:d.isGuest!==false?(d.emailVerified===true||u.emailVerified):null};
-          }else{
-            const name='Player-'+u.uid.slice(0,4);
-            await setDoc(ref,{name,games:0,wins:0,isGuest:true,createdAt:serverTimestamp()});
-            S.user={uid:u.uid,name,email:null,isGuest:true,emailVerified:null};
-          }
-          afterLogin(S.user,{skipAutoJoin:false});
-        }
-        res();
-      });
+    const states={};
+    const emit=()=>{
+      const w=[],pg=[];
+      Object.values(states).forEach(l=>{ if(l&&l.isPublic)(l.status==='waiting'?w:pg).push(l); });
+      cb('waiting',w); cb('playing',pg);
+    };
+    const un=this._watch(TP+'/lobby/+/state',(t,pl)=>{
+      const code=t.split('/')[2];
+      if(!pl){ delete states[code]; }
+      else{
+        const d=this._parse(pl);
+        if(d&&d.players) states[code]=d; else delete states[code];
+      }
+      emit();
     });
+    setTimeout(emit,400);
+    return ()=>{un()};
   },
 };
 
-/* cross-tab sync for demo mode */
-let bc=null;
-try{ bc=new BroadcastChannel('neon-lobby'); bc.onmessage=()=>{ if(DB&&DB.kind==='demo') LocalDB._fire(); }; }catch{}
-
 /* ============ app state ============ */
-let DB=LocalDB;
+let DB=null;
 let cur='auth', hb=null, lastMsg=0;
 const S={user:null,stats:null,lobbyCode:null,lobbyData:null,unlobby:null,unstats:null,unchat:null,unlists:null,
-  chatList:[],lists:{waiting:[],playing:[]},leftSelf:false,pubMode:'public'};
+  chatList:[],lists:{waiting:[],playing:[]},leftSelf:false,pubMode:'public',lastBoard:[]};
 /* ============ i18n runtime ============ */
 let LANG=localStorage.getItem('nl_lang')||'fa';
 const t=k=>(I18N[LANG]&&I18N[LANG][k])??I18N.en[k]??k;
@@ -985,6 +887,12 @@ function applyI18n(){
 
 /* ============ ui helpers ============ */
 const $=id=>document.getElementById(id);
+function setStatus(s){
+  const d=$('connDot');
+  if(!d)return;
+  d.className='conn-dot '+(s==='on'?'on':s==='wait'?'wait':'off');
+  d.title=t(s==='on'?'connOn':s==='wait'?'connWait':'connOff');
+}
 function go(name){
   document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
   $('s-'+name).classList.add('active'); cur=name; window.scrollTo(0,0);
@@ -1003,14 +911,9 @@ function toast(msg,isErr=false){
   $('toasts').appendChild(el);
   setTimeout(()=>{el.style.opacity='0';setTimeout(()=>el.remove(),450)},2600);
 }
-const AUTH_ERR={'auth/email-already-in-use':'emailInUse','auth/invalid-email':'emailInvalid',
-  'auth/weak-password':'weakPass','auth/invalid-credential':'wrongPass','auth/wrong-password':'wrongPass',
-  'auth/user-not-found':'noAccount','auth/too-many-requests':'tooMany','auth/network-request-failed':'network',
-  'auth/missing-password':'weakPass'};
 function toastErr(e){
   const k=e&&e.message||'tryAgain';
-  const key=k.startsWith('auth/')?(AUTH_ERR[k]||'network'):k;
-  let msg=t(key);
+  let msg=t(k);
   if(e&&e.s!=null) msg=msg.replace('{s}',e.s);
   toast(msg,true);
 }
@@ -1117,10 +1020,9 @@ function renderProfile(){
   $('stRate').textContent=(g?Math.round(w/g*100):0)+'%';
   const isGuest=S.user.isGuest;
   const at=$('accType');
-  at.textContent=isGuest?t('accountGuest'):(S.user.emailVerified===false?t('accountUnverified'):t('accountPerm'));
-  at.className='badge '+(isGuest?'you':(S.user.emailVerified===false?'priv':'pub'));
+  at.textContent=isGuest?t('accountGuest'):t('accountPerm');
+  at.className='badge '+(isGuest?'you':'pub');
   $('upgradeBox').hidden=!isGuest;
-  $('verifyBox').hidden=!(!isGuest&&S.user.emailVerified===false);
 }
 
 /* ============ flows ============ */
@@ -1216,7 +1118,7 @@ async function kickFlow(uid){
 function loadBoard(){
   $('boardBody').innerHTML=`<tr><td colspan="5" class="sub">${t('loading')}</td></tr>`;
   DB.leaderboard().then(list=>{ S.lastBoard=list; renderBoardFromCache(); })
-    .catch(()=>toast(t('network'),true));
+    .catch(()=>toast(t('backendErr'),true));
 }
 
 /* ============ public API for the future game module ============ */
@@ -1269,7 +1171,7 @@ function wireEvents(){
     try{
       const u=await DB.register(name,em,ps);
       afterLogin(u,{skipAutoJoin:false});
-      toast(t('verifySent').replace('{email}',em));
+      toast(t('accMade'));
     }catch(e){ toastErr(e); }
   };
 
@@ -1331,19 +1233,7 @@ function wireEvents(){
       const u=await DB.upgrade(em,ps);
       S.user=u; startStatsWatch(); renderProfile();
       toast(t('upOk'));
-      toast(t('verifySent').replace('{email}',em));
     }catch(e){ toastErr(e); }
-  };
-  $('btnVerifyCheck').onclick=async()=>{
-    try{
-      const ok=await DB.checkVerification();
-      if(ok){ S.user.emailVerified=true; renderProfile(); toast(t('verifiedOk')); }
-      else toast(t('notVerifiedYet'));
-    }catch(e){ toastErr(e); }
-  };
-  $('btnVerifyResend').onclick=async()=>{
-    try{ await DB.resendVerification(); toast(t('verifySent').replace('{email}',S.user.email||'')); }
-    catch(e){ toastErr(e); }
   };
 
   /* live chat */
@@ -1370,21 +1260,22 @@ function wireEvents(){
   };
   $('btnSignOut').onclick=signOutFlow;
   $('btnSignOut2').onclick=signOutFlow;
-  $('demoOk').onclick=()=>{ $('demoBanner').hidden=true; localStorage.setItem('nl_demo_ack','1'); };
 }
 
-/* ============ init ============ */
+/* ============ init (live backend, no demo) ============ */
 (async function init(){
   applyI18n();
   wireEvents();
-  if(FIREBASE_ENABLED){
-    try{ DB=FirebaseDB; await FirebaseDB.init(); }
-    catch(e){ console.warn('Firebase init failed -> demo mode:',e); DB=LocalDB; }
-  }else{
-    DB=LocalDB;
+  setStatus('wait');
+  DB=MqttDB;
+  try{
+    await DB.init();
+    await DB.restore();
+  }catch(e){
+    console.warn('backend init failed:',e);
+    setStatus('off');
+    toast(t('backendErr'),true);
   }
-  if(DB.kind==='demo'&&!localStorage.getItem('nl_demo_ack')) $('demoBanner').hidden=false;
-  await DB.restore();
 })();
 </script>
 </body>
