@@ -1048,7 +1048,7 @@ function renderLobby(){
   $('plist').innerHTML=act.map(p=>{
     const isH=p.uid===d.hostUid, isMe=p.uid===S.user.uid;
     const kickBtn=(meHost&&!isH&&!isMe)?`<button class="kick-btn" data-kick="${p.uid}" title="${t('kick')}">✕</button>`:'';
-    return `<div class="prow"><div class="avatar" style="background:hsl(${nameHue(p.name)} 85% 65%)">${esc((p.name[0]||'?')).toUpperCase()}</div><div class="pname">${esc(p.name)}${p.isBot?' 🤖':''}</div>${isH?`<span class="badge host">👑 ${t('host')}</span>`:''}${isMe?`<span class="badge you">${t('you')}</span>`:''}${kickBtn}</div>`;
+    return `<div class="prow"><div class="avatar" style="background:hsl(${nameHue(p.name)} 85% 65%)">${esc((p.name[0]||'?')).toUpperCase()}</div><div class="pname">${esc(p.name)}</div>${isH?`<span class="badge host">👑 ${t('host')}</span>`:''}${isMe?`<span class="badge you">${t('you')}</span>`:''}${kickBtn}</div>`;
   }).join('');
   $('hostWarn').hidden=act.some(p=>p.uid===d.hostUid);
   $('hostBtns').hidden=!meHost;
