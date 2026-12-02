@@ -846,7 +846,13 @@ const MqttDB={
     const m={...msg,id:genCode(9),createdAt:Date.now()};
     this._addChat(code,m);
     this._pubE(TP+'/lobby/'+code+'/chat',m,{qos:1});
-    this._pub(TP+'/lobby/'+code+'/chatlog',(this.chatBuf[code]||[]).slice(-30),{qos:1});
+    this._pubChatlog(code);
+  },
+  _pubChatlog(code){
+    const buf=this.chatBuf[code]||[];
+    /* never clobber retained history from a cold buffer */
+    if(!this.chatCb[code]&&buf.length<2)return;
+    this._pub(TP+'/lobby/'+code+'/chatlog',buf.slice(-30),{qos:1});
   },
   _addChat(code,m){
     const buf=this.chatBuf[code]||(this.chatBuf[code]=[]);
@@ -1231,15 +1237,20 @@ function onLobbyData(d){
 }
 async function sendChatMsg(msg){
   if(!S.lobbyCode||!S.user)return;
-  const now=Date.now(); if(now-lastMsg<350)return; lastMsg=now;
+  /* rate-limit only typed text; emoji must always go through */
+  if(msg.kind==='msg'){
+    const now=Date.now(); if(now-lastMsg<350)return; lastMsg=now;
+  }
   try{ await DB.sendChat(S.lobbyCode,msg); }
   catch(e){ toastErr(e); }
 }
 async function leaveFlow(){
   const c=S.lobbyCode;
   S.leftSelf=true;
-  exitLobbyUI();
+  /* leaveLobby first: it still needs the live chat buffer to append the
+     sys-left message to the retained chatlog (exit would wipe history) */
   try{ await DB.leaveLobby(c); }catch{}
+  exitLobbyUI();
   go('menu');
 }
 async function closeFlow(){
