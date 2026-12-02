@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#060a1c">
+<meta name="description" content="NEON LOBBY — bilingual online game lobby platform with guest login, lobby codes, player stats and leaderboard.">
+<title>NEON LOBBY — لابی بازی آنلاین</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='38' fill='none' stroke='%2300f0ff' stroke-width='8'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%23ff2ecd'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Vazirmatn:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{
+  --bg:#060a1c; --cyan:#00f0ff; --magenta:#ff2ecd; --violet:#8b5cf6;
+  --text:#eaf0ff; --muted:#8d96c9;
+  --glass:rgba(16,22,58,.55); --line:rgba(0,240,255,.28);
+  --radius:18px;
+  --font-body:'Vazirmatn',system-ui,sans-serif;
+  --font-title:'Orbitron','Vazirmatn',sans-serif;
+}
+html,body{height:100%}
+body{font-family:var(--font-body);color:var(--text);background:var(--bg);min-height:100vh;overflow-x:hidden;position:relative}
+::selection{background:rgba(0,240,255,.35)}
+/* ---- animated background ---- */
+body::before,body::after{content:'';position:fixed;width:60vmax;height:60vmax;border-radius:50%;filter:blur(90px);opacity:.16;pointer-events:none;z-index:0}
+body::before{background:radial-gradient(circle,var(--cyan),transparent 60%);top:-20vmax;inset-inline-start:-15vmax;animation:float1 14s ease-in-out infinite alternate}
+body::after{background:radial-gradient(circle,var(--magenta),transparent 60%);bottom:-25vmax;inset-inline-end:-18vmax;animation:float2 17s ease-in-out infinite alternate}
+@keyframes float1{to{transform:translate(8vmax,6vmax) scale(1.15)}}
+@keyframes float2{to{transform:translate(-7vmax,-5vmax) scale(1.1)}}
+.stars{position:fixed;inset:0;z-index:0;pointer-events:none;
+  background-image:
+   radial-gradient(1.5px 1.5px at 20px 30px,rgba(255,255,255,.7),transparent),
+   radial-gradient(1px 1px at 120px 90px,rgba(0,240,255,.8),transparent),
+   radial-gradient(1.2px 1.2px at 200px 40px,rgba(255,46,205,.6),transparent),
+   radial-gradient(1px 1px at 300px 140px,rgba(255,255,255,.5),transparent),
+   radial-gradient(1.4px 1.4px at 260px 200px,rgba(139,92,246,.7),transparent);
+  background-size:340px 240px;animation:twinkle 6s ease-in-out infinite alternate}
+@keyframes twinkle{from{opacity:.45}to{opacity:1}}
+/* ---- layout ---- */
+#app{position:relative;z-index:1;max-width:520px;margin:0 auto;padding:clamp(16px,4vw,28px);padding-top:calc(clamp(16px,4vw,28px) + 56px)}
+.screen{display:none;animation:fadein .35s ease}
+.screen.active{display:block}
+@keyframes fadein{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.card{background:var(--glass);border:1px solid var(--line);border-radius:var(--radius);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);padding:clamp(18px,4.5vw,26px);box-shadow:0 0 40px rgba(0,240,255,.06),inset 0 0 30px rgba(139,92,246,.04)}
+/* ---- topbar ---- */
+.topbar{position:fixed;top:0;left:50%;transform:translateX(-50%);width:100%;max-width:520px;z-index:20;display:flex;justify-content:space-between;align-items:center;padding:12px clamp(16px,4vw,28px)}
+.brand-mini{font-family:var(--font-title);letter-spacing:.18em;color:var(--muted);font-size:.8rem;text-shadow:0 0 8px rgba(0,240,255,.3)}
+.lang-btn{padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:rgba(0,240,255,.08);color:var(--cyan);cursor:pointer;font-weight:700;font-family:var(--font-body);font-size:.9rem;transition:.2s}
+.lang-btn:hover{box-shadow:0 0 18px rgba(0,240,255,.35)}
+/* ---- typography ---- */
+.logo{font-family:var(--font-title);font-weight:900;font-size:clamp(2rem,9vw,3rem);letter-spacing:.12em;text-align:center;
+ background:linear-gradient(90deg,var(--cyan) 0%,#7de8ff 30%,var(--violet) 60%,var(--magenta) 100%);
+ -webkit-background-clip:text;background-clip:text;color:transparent;
+ filter:drop-shadow(0 0 14px rgba(0,240,255,.55)) drop-shadow(0 0 30px rgba(255,46,205,.25))}
+.h2{font-family:var(--font-title);font-size:1.1rem;letter-spacing:.08em;color:#bfe9ff;text-shadow:0 0 10px rgba(0,240,255,.35)}
+.h3{font-family:var(--font-title);color:#d8ccff;margin:18px 0 4px;font-size:.95rem;letter-spacing:.06em}
+.sub{color:var(--muted);font-size:.92rem;line-height:1.8}
+.center{text-align:center}
+.mt12{margin-top:12px}.mt16{margin-top:16px}
+.foot{margin-top:24px;text-align:center;color:var(--muted);font-size:.78rem;letter-spacing:.05em}
+/* ---- buttons ---- */
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:50px;padding:12px 18px;border-radius:14px;border:1px solid var(--line);
+ background:rgba(0,240,255,.08);color:var(--cyan);font-family:var(--font-body);font-size:1.02rem;font-weight:700;cursor:pointer;transition:.2s;letter-spacing:.02em;text-align:center}
+.btn:hover{background:rgba(0,240,255,.16);box-shadow:0 0 22px rgba(0,240,255,.35);transform:translateY(-2px)}
+.btn:active{transform:scale(.97)}
+.btn.violet{background:rgba(139,92,246,.12);border-color:rgba(139,92,246,.5);color:#c4b5fd}
+.btn.violet:hover{box-shadow:0 0 22px rgba(139,92,246,.4)}
+.btn.magenta{background:rgba(255,46,205,.1);border-color:rgba(255,46,205,.5);color:#ff9be6}
+.btn.magenta:hover{box-shadow:0 0 22px rgba(255,46,205,.35)}
+.btn.ghost{background:transparent;border-color:rgba(141,150,201,.35);color:var(--muted)}
+.btn.primary{background:linear-gradient(90deg,rgba(0,240,255,.92),rgba(139,92,246,.92),rgba(255,46,205,.92));color:#04081f;border:none}
+.btn.primary:hover{box-shadow:0 0 28px rgba(139,92,246,.6)}
+.linklike{background:none;border:none;color:#a78bfa;cursor:pointer;font-family:var(--font-body);font-size:.9rem;margin-top:14px;text-decoration:underline;text-underline-offset:4px;display:block}
+/* ---- inputs ---- */
+.field{width:100%;padding:14px 16px;border-radius:14px;border:1px solid rgba(141,150,201,.3);background:rgba(8,12,34,.6);color:var(--text);font-family:var(--font-body);font-size:1.05rem;outline:none;transition:.2s}
+.field:focus{border-color:var(--cyan);box-shadow:0 0 16px rgba(0,240,255,.25)}
+.field.ltr{direction:ltr;text-align:center;font-family:var(--font-title);letter-spacing:.25em}
+label.lbl{display:block;margin:14px 0 8px;color:var(--muted);font-size:.9rem}
+/* ---- lobby code ---- */
+.code-box{margin:16px 0;padding:clamp(16px,5vw,24px);border:2px dashed rgba(0,240,255,.5);border-radius:16px;text-align:center;background:rgba(0,240,255,.05);box-shadow:0 0 24px rgba(0,240,255,.15),inset 0 0 24px rgba(0,240,255,.05)}
+.code{font-family:var(--font-title);font-weight:700;font-size:clamp(1.9rem,10vw,3rem);letter-spacing:.35em;color:var(--cyan);direction:ltr;animation:pulse 2.2s ease-in-out infinite;margin-top:8px}
+@keyframes pulse{0%,100%{text-shadow:0 0 10px rgba(0,240,255,.9),0 0 30px rgba(0,240,255,.45)}50%{text-shadow:0 0 18px rgba(0,240,255,1),0 0 55px rgba(0,240,255,.75)}}
+.lbl2{color:var(--muted);font-size:.8rem;letter-spacing:.15em}
+.code-hint{color:var(--muted);font-size:.82rem;text-align:center;margin-top:-6px;margin-bottom:8px}
+/* ---- players ---- */
+.plist{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.prow{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(141,150,201,.18)}
+.pname{flex:1;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.avatar{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:1.1rem;color:#04081f;flex-shrink:0}
+.avatar.big{width:54px;height:54px;font-size:1.5rem}
+.badge{font-size:.72rem;padding:3px 10px;border-radius:999px;border:1px solid;flex-shrink:0;white-space:nowrap}
+.badge.host{color:#ffd166;border-color:rgba(255,209,102,.5);background:rgba(255,209,102,.08)}
+.badge.you{color:var(--cyan);border-color:var(--line);background:rgba(0,240,255,.08)}
+.pill{font-family:var(--font-title);padding:4px 14px;border-radius:999px;border:1px solid var(--line);color:var(--cyan);background:rgba(0,240,255,.07);font-size:.85rem}
+.flexline{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:16px}
+.warn{margin-top:12px;color:#ffd166;font-size:.85rem;border:1px dashed rgba(255,209,102,.4);padding:10px 12px;border-radius:12px;background:rgba(255,209,102,.05);line-height:1.7}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* ---- user chip / menu ---- */
+.userchip{display:flex;gap:14px;align-items:center}
+.uch-info{display:flex;flex-direction:column;gap:4px;min-width:0}
+.uch-info b{font-size:1.15rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stack{display:flex;flex-direction:column;gap:12px;margin-top:16px}
+/* ---- leaderboard ---- */
+.table-wrap{overflow-x:auto;border-radius:14px;border:1px solid rgba(141,150,201,.2);margin-top:12px}
+table{width:100%;border-collapse:collapse;min-width:430px}
+th,td{padding:12px 14px;text-align:center;font-size:.95rem}
+th{color:var(--cyan);font-size:.82rem;border-bottom:1px solid rgba(0,240,255,.25);background:rgba(0,240,255,.06);letter-spacing:.05em}
+td{border-bottom:1px solid rgba(141,150,201,.12)}
+tr:last-child td{border-bottom:none}
+tr.r1 td{background:rgba(255,209,102,.07);color:#ffd166}
+tr.r2 td{background:rgba(192,197,206,.06);color:#c9cfda}
+tr.r3 td{background:rgba(205,127,50,.08);color:#e8a56b}
+td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* ---- profile stats ---- */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0}
+.stat{padding:16px 8px;text-align:center;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(141,150,201,.18)}
+.stat b{display:block;font-family:var(--font-title);font-size:clamp(1.4rem,6vw,1.9rem);color:var(--cyan);text-shadow:0 0 12px rgba(0,240,255,.5)}
+.stat span{font-size:.78rem;color:var(--muted)}
+/* ---- game placeholder ---- */
+.game-frame{border:2px solid rgba(139,92,246,.5);border-radius:20px;padding:clamp(30px,10vw,56px) 16px;text-align:center;background:rgba(139,92,246,.06);box-shadow:0 0 40px rgba(139,92,246,.15),inset 0 0 40px rgba(139,92,246,.06)}
+.game-frame .big{font-family:var(--font-title);font-size:clamp(1.8rem,8vw,2.6rem);letter-spacing:.25em;color:#c4b5fd;text-shadow:0 0 18px rgba(139,92,246,.7);animation:pulse2 2s ease-in-out infinite}
+@keyframes pulse2{0%,100%{opacity:.85}50%{opacity:1}}
+/* ---- demo banner ---- */
+.demo-banner{margin-top:18px;border-color:rgba(255,209,102,.5);background:rgba(255,209,102,.05)}
+/* ---- toasts ---- */
+#toasts{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:50;display:flex;flex-direction:column;gap:8px;width:min(90vw,380px)}
+.toast{padding:12px 16px;border-radius:12px;background:rgba(10,15,46,.92);border:1px solid var(--line);color:var(--text);text-align:center;backdrop-filter:blur(10px);animation:fadein .25s;box-shadow:0 0 20px rgba(0,240,255,.15);font-size:.93rem;transition:opacity .4s}
+.toast.err{border-color:rgba(255,46,205,.6);color:#ffb8ec;box-shadow:0 0 20px rgba(255,46,205,.2)}
+@media (max-width:380px){.row2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="stars"></div>
+<header class="topbar">
+  <span class="brand-mini">NEON LOBBY</span>
+  <button class="lang-btn" id="langBtn">English</button>
+</header>
+
+<main id="app">
+
+  <!-- ===== AUTH ===== -->
+  <section id="s-auth" class="screen active">
+    <h1 class="logo">NEON LOBBY</h1>
+    <p class="sub center mt12" data-i18n="appSub"></p>
+    <div class="card mt16">
+      <h2 class="h2" data-i18n="authTitle"></h2>
+      <p class="sub" data-i18n="authSub"></p>
+      <form id="guestForm">
+        <label class="lbl" for="nick" data-i18n="nickLabel"></label>
+        <input id="nick" class="field" maxlength="16" autocomplete="off" data-i18n-ph="nickPh">
+        <div class="stack">
+          <button class="btn primary" type="submit" data-i18n="guestBtn"></button>
+        </div>
+      </form>
+      <div id="emailBox" class="mt16" hidden>
+        <label class="lbl" for="emEmail" data-i18n="email"></label>
+        <input id="emEmail" class="field ltr" type="email" dir="ltr" autocomplete="email" placeholder="name@mail.com">
+        <label class="lbl" for="emPass" data-i18n="password"></label>
+        <input id="emPass" class="field ltr" type="password" dir="ltr" placeholder="••••••••">
+        <div class="stack">
+          <button id="emLogin" class="btn violet" type="button" data-i18n="loginBtn"></button>
+          <button id="backGuest" class="btn ghost" type="button" data-i18n="backGuest"></button>
+        </div>
+      </div>
+      <button id="showEmail" class="linklike" type="button" data-i18n="haveAccount"></button>
+    </div>
+    <p class="foot" data-i18n="foot"></p>
+  </section>
+
+  <!-- ===== MENU ===== -->
+  <section id="s-menu" class="screen">
+    <div class="card userchip">
+      <div class="avatar big" id="menuAvatar">?</div>
+      <div class="uch-info"><b id="menuName"></b><span class="sub" id="menuStats"></span></div>
+    </div>
+    <div class="stack">
+      <button id="btnCreate" class="btn primary" data-i18n="menuCreate"></button>
+      <div class="card">
+        <input id="joinCode" class="field ltr" maxlength="6" autocomplete="off" data-i18n-ph="joinPh">
+        <button id="btnJoin" class="btn violet mt12" data-i18n="menuJoin"></button>
+      </div>
+      <button id="btnBoard" class="btn" data-i18n="menuBoard"></button>
+      <button id="btnProfile" class="btn violet" data-i18n="menuProfile"></button>
+      <button id="btnSignOut" class="btn ghost" data-i18n="signOut"></button>
+    </div>
+    <div id="demoBanner" class="card demo-banner" hidden>
+      <p class="sub" data-i18n="demoBanner"></p>
+      <button id="demoOk" class="btn ghost mt12" data-i18n="closeBanner"></button>
+    </div>
+    <p class="foot" data-i18n="foot"></p>
+  </section>
+
+  <!-- ===== LOBBY ===== -->
+  <section id="s-lobby" class="screen">
+    <div class="card">
+      <h2 class="h2" data-i18n="lobbyTitle"></h2>
+      <div class="code-box">
+        <div class="lbl2" data-i18n="codeLabel"></div>
+        <div class="code" id="lobbyCodeEl">------</div>
+      </div>
+      <p class="code-hint" data-i18n="codeHint"></p>
+      <div class="row2">
+        <button id="btnCopy" class="btn" data-i18n="copy"></button>
+        <button id="btnShare" class="btn ghost" data-i18n="shareLink"></button>
+      </div>
+      <div class="flexline">
+        <span class="h2" data-i18n="playersOnline"></span>
+        <span class="pill" id="pcount">0</span>
+      </div>
+      <div id="plist" class="plist"></div>
+      <p id="hostWarn" class="warn" hidden data-i18n="hostOffline"></p>
+      <div class="stack" id="hostBtns" hidden>
+        <button id="btnStart" class="btn primary" data-i18n="startGame"></button>
+        <button id="btnClose" class="btn magenta" data-i18n="closeLobby"></button>
+      </div>
+      <div class="stack" id="guestBtns" hidden>
+        <button id="btnLeave" class="btn magenta" data-i18n="leaveLobby"></button>
+      </div>
+    </div>
+    <p class="foot" data-i18n="foot"></p>
+  </section>
+
+  <!-- ===== GAME PLACEHOLDER ===== -->
+  <section id="s-game" class="screen">
+    <div class="card">
+      <div class="flexline" style="margin-top:0">
+        <span class="h2" data-i18n="lobbyTitle"></span>
+        <span class="pill" id="gameCode"></span>
+      </div>
+      <div class="game-frame mt16">
+        <div class="big">GAME</div>
+        <p class="sub mt12" data-i18n="gamePlaceholder"></p>
+      </div>
+      <div class="stack" id="gameHostBtns" hidden>
+        <button id="btnBackLobby" class="btn violet" data-i18n="resetLobby"></button>
+        <button id="btnCloseGame" class="btn magenta" data-i18n="closeLobby"></button>
+      </div>
+      <div class="stack" id="gameGuestBtns" hidden>
+        <button id="btnLeaveGame" class="btn magenta" data-i18n="leaveLobby"></button>
+      </div>
+    </div>
+    <p class="foot" data-i18n="foot"></p>
+  </section>
+
+  <!-- ===== LEADERBOARD ===== -->
+  <section id="s-board" class="screen">
+    <div class="card">
+      <h2 class="h2" data-i18n="boardTitle"></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th data-i18n="rank"></th><th data-i18n="player"></th><th data-i18n="wins"></th><th data-i18n="games"></th><th data-i18n="winRate"></th>
+          </tr></thead>
+          <tbody id="boardBody"></tbody>
+        </table>
+      </div>
+      <div class="stack">
+        <button id="btnBoardRefresh" class="btn ghost" data-i18n="refresh"></button>
+        <button id="btnBoardBack" class="btn" data-i18n="back"></button>
+      </div>
+    </div>
+    <p class="foot" data-i18n="foot"></p>
+  </section>
+
+  <!-- ===== PROFILE ===== -->
+  <section id="s-profile" class="screen">
+    <div class="card">
+      <h2 class="h2" data-i18n="profileTitle"></h2>
+      <div class="mt12"><span class="badge you" id="accType"></span></div>
+      <div class="stats">
+        <div class="stat"><b id="stGames">0</b><span data-i18n="statGames"></span></div>
+        <div class="stat"><b id="stWins">0</b><span data-i18n="statWins"></span></div>
+        <div class="stat"><b id="stRate">0%</b><span data-i18n="statRate"></span></div>
+      </div>
+      <div id="upgradeBox" hidden>
+        <h3 class="h3" data-i18n="upgradeTitle"></h3>
+        <p class="sub" data-i18n="upgradeSub"></p>
+        <label class="lbl" for="upEmail" data-i18n="email"></label>
+        <input id="upEmail" class="field ltr" type="email" dir="ltr" autocomplete="email" placeholder="name@mail.com">
+        <label class="lbl" for="upPass" data-i18n="password"></label>
+        <input id="upPass" class="field ltr" type="password" dir="ltr" placeholder="••••••••">
+        <button id="btnUpgrade" class="btn violet mt12" data-i18n="upgradeBtn"></button>
+      </div>
+      <div class="stack">
+        <button id="btnProfileBack" class="btn" data-i18n="back"></button>
+        <button id="btnSignOut2" class="btn ghost" data-i18n="signOut"></button>
+      </div>
+    </div>
+    <p class="foot" data-i18n="foot"></p>
+  </section>
+
+</main>
+<div id="toasts"></div>
+
+<script type="module">
+/* ============================================================
+   NEON LOBBY v0.1 — lobby platform for the upcoming game
+   ------------------------------------------------------------
+   STEP 1 — FIREBASE SETUP (optional; the app runs in Demo Mode
+   without it, keeping data only in this browser):
+     1) https://console.firebase.google.com  -> Create project
+     2) Project settings -> Your apps -> Web app -> copy config
+     3) Authentication -> Sign-in method -> enable Anonymous
+        AND Email/Password
+     4) Firestore Database -> Create database (production mode)
+     5) Paste the rules from firestore.rules (repo root)
+     6) Replace the placeholders below
+   ============================================================ */
+const FIREBASE_CONFIG = {
+  apiKey:            "PASTE_YOUR_API_KEY",
+  authDomain:        "PASTE_PROJECT_ID.firebaseapp.com",
+  projectId:         "PASTE_PROJECT_ID",
+  storageBucket:     "PASTE_PROJECT_ID.appspot.com",
+  messagingSenderId: "PASTE_SENDER_ID",
+  appId:             "PASTE_APP_ID"
+};
+const FIREBASE_ENABLED = FIREBASE_CONFIG.apiKey && !/PASTE|YOUR_/.test(FIREBASE_CONFIG.apiKey);
+
+/* ============ i18n ============ */
+const I18N = {
+fa: {
+  appSub:'پلتفرم بازی با لابی آنلاین، کد اختصاصی و آمار بازیکنان',
+  authTitle:'خوش آمدی! 👋', authSub:'اسم بازیکنت را بنویس و وارد لابی شو.',
+  nickLabel:'نام بازیکن', nickPh:'مثلاً: Nova', guestBtn:'ورود مهمان',
+  haveAccount:'حساب دائمی داری؟ ورود', email:'ایمیل', password:'رمز عبور',
+  loginBtn:'ورود', backGuest:'بازگشت به ورود مهمان',
+  menuCreate:'ساخت لابی جدید', menuJoin:'پیوستن با کد', joinPh:'کد لابی، مثلاً K7X2M9',
+  menuBoard:'تابلوی برترین‌ها', menuProfile:'پروفایل من', signOut:'خروج',
+  lobbyTitle:'لابی', codeLabel:'کد لابی', codeHint:'این کد را به دوستانت بده تا به لابی بپیوندند',
+  copy:'کپی کد', copied:'کپی شد ✓', shareLink:'کپی لینک دعوت', copiedLink:'لینک دعوت کپی شد',
+  playersOnline:'بازیکنان', host:'میزبان', you:'شما',
+  hostOffline:'میزبان لحظاتی پیش قطع شده؛ اگر برنگشت، میزبان به اولین بازیکن منتقل می‌شود.',
+  startGame:'شروع بازی', resetLobby:'بازگشت به لابی', closeLobby:'بستن لابی', leaveLobby:'خروج از لابی',
+  lobbyClosed:'لابی بسته شد', joinedToast:'به لابی پیوستید!', lobbyMade:'لابی ساخته شد!',
+  gamePlaceholder:'اینجا محل اجرای بازی است — ماژول بازی به‌زودی به این صفحه وصل می‌شود.',
+  boardTitle:'🏆 برترین بازیکنان', rank:'رتبه', player:'بازیکن', wins:'برد', games:'بازی', winRate:'نرخ برد',
+  boardEmpty:'هنوز کسی برنده نشده؛ اولین باش!', loading:'در حال بارگذاری…', refresh:'به‌روزرسانی', back:'بازگشت',
+  profileTitle:'پروفایل من', statGames:'بازی‌ها', statWins:'بردها', statRate:'نرخ برد',
+  accountGuest:'حساب مهمان', accountPerm:'حساب دائمی',
+  upgradeTitle:'ارتقا به حساب دائمی', upgradeSub:'با ایمیل و رمز عبور، آمار و اسمت همیشه با تو می‌ماند.',
+  upgradeBtn:'ساخت حساب', upOk:'حساب ساخته شد ✓ آمارت منتقل شد',
+  nameBad:'اسم باید ۲ تا ۱۶ حرف باشد', codeBad:'کد باید ۶ حرف لاتین/عدد باشد',
+  lobbyNotFound:'لابی با این کد پیدا نشد', lobbyStarted:'این لابی بازی‌اش شروع شده است',
+  tryAgain:'خطا؛ دوباره تلاش کن', emailInUse:'این ایمیل قبلاً ثبت شده', noAccount:'حسابی با این ایمیل نیست',
+  wrongPass:'ایمیل یا رمز اشتباه است', weakPass:'رمز باید حداقل ۶ کاراکتر باشد', emailInvalid:'ایمیل معتبر نیست',
+  tooMany:'زیاد تلاش کردی؛ کمی صبر کن', network:'خطای شبکه؛ اتصال را چک کن',
+  demoBanner:'⚠ حالت دمو: داده‌ها فقط در همین مرورگر ذخیره می‌شوند. برای لابی واقعی بین دستگاه‌ها، Firebase را طبق README وصل کن.',
+  closeBanner:'فهمیدم',
+  foot:'NEON LOBBY v0.1 — آماده برای اتصال ماژول بازی · GitHub Pages'
+},
+en: {
+  appSub:'Online game lobby platform with unique codes & player stats',
+  authTitle:'Welcome! 👋', authSub:'Type your player name and jump into a lobby.',
+  nickLabel:'Player name', nickPh:'e.g. Nova', guestBtn:'Enter as Guest',
+  haveAccount:'Have a permanent account? Sign in', email:'Email', password:'Password',
+  loginBtn:'Sign in', backGuest:'Back to guest login',
+  menuCreate:'Create New Lobby', menuJoin:'Join with Code', joinPh:'Lobby code, e.g. K7X2M9',
+  menuBoard:'Leaderboard', menuProfile:'My Profile', signOut:'Sign out',
+  lobbyTitle:'Lobby', codeLabel:'LOBBY CODE', codeHint:'Share this code so friends can join your lobby',
+  copy:'Copy code', copied:'Copied ✓', shareLink:'Copy invite link', copiedLink:'Invite link copied',
+  playersOnline:'Players', host:'Host', you:'You',
+  hostOffline:'Host is offline. If they don\'t come back, hosting moves to the first player.',
+  startGame:'Start Game', resetLobby:'Back to Lobby', closeLobby:'Close Lobby', leaveLobby:'Leave Lobby',
+  lobbyClosed:'Lobby closed', joinedToast:'Joined the lobby!', lobbyMade:'Lobby created!',
+  gamePlaceholder:'The game runs here — the game module will be plugged into this screen soon.',
+  boardTitle:'🏆 Top Players', rank:'Rank', player:'Player', wins:'Wins', games:'Games', winRate:'Win rate',
+  boardEmpty:'No champions yet. Be the first!', loading:'Loading…', refresh:'Refresh', back:'Back',
+  profileTitle:'My Profile', statGames:'Games', statWins:'Wins', statRate:'Win rate',
+  accountGuest:'Guest account', accountPerm:'Permanent account',
+  upgradeTitle:'Upgrade to Permanent Account', upgradeSub:'Keep your name & stats forever with email and password.',
+  upgradeBtn:'Create Account', upOk:'Account created ✓ stats migrated',
+  nameBad:'Name must be 2–16 characters', codeBad:'Code must be 6 letters/digits',
+  lobbyNotFound:'No lobby found with this code', lobbyStarted:'This lobby already started',
+  tryAgain:'Error; please try again', emailInUse:'Email already registered', noAccount:'No account with this email',
+  wrongPass:'Wrong email or password', weakPass:'Password must be at least 6 characters', emailInvalid:'Invalid email',
+  tooMany:'Too many attempts; wait a moment', network:'Network error; check your connection',
+  demoBanner:'⚠ Demo mode: data stays in this browser only. Connect Firebase (see README) for real cross-device lobbies.',
+  closeBanner:'Got it',
+  foot:'NEON LOBBY v0.1 — ready for the game module · GitHub Pages'
+}};
+
+/* ============ small utils ============ */
+const ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const genCode=(n=6)=>Array.from({length:n},()=>ALPHA[Math.floor(Math.random()*ALPHA.length)]).join('');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ms=x=>x?.toMillis?.() ?? (typeof x==='number'?x:0);
+const hashStr=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return h.toString(16)};
+const nameHue=s=>{let h=7;for(const c of String(s))h=(h*31+c.charCodeAt(0))>>>0;return h%360};
+const STALE_MS=100000;
+function activePlayers(d){
+  if(!d||!d.players)return[];
+  const now=Date.now();
+  return Object.entries(d.players)
+    .map(([uid,p])=>({uid,name:p.name||'?',joinedAt:ms(p.joinedAt),lastSeen:ms(p.lastSeen)}))
+    .filter(p=>p.lastSeen>now-STALE_MS||p.joinedAt>now-STALE_MS)
+    .sort((a,b)=>a.joinedAt-b.joinedAt);
+}
+
+/* ============ Local (demo) backend ============ */
+const LocalDB={
+  kind:'demo', lobbyCb:null, statsCb:null,
+  _p(){try{return JSON.parse(localStorage.getItem('nl_players')||'{}')}catch{return{}}},
+  _l(){try{return JSON.parse(localStorage.getItem('nl_lobbies')||'{}')}catch{return{}}},
+  _sp(o){localStorage.setItem('nl_players',JSON.stringify(o));this._fire()},
+  _sl(o){localStorage.setItem('nl_lobbies',JSON.stringify(o));this._fire()},
+  _fire(){
+    try{this.lobbyCb&&S.lobbyCode&&this.lobbyCb(this._l()[S.lobbyCode]||null)}catch{}
+    try{this.statsCb&&S.user&&this.statsCb(this._p()[S.user.uid]||null)}catch{}
+    try{bc&&bc.postMessage(1)}catch{}
+  },
+  async signInGuest(name){
+    let uid=localStorage.getItem('nl_uid'); const ps=this._p();
+    if(!uid||!ps[uid]) uid='g_'+genCode(10);
+    if(ps[uid]) ps[uid].name=name;
+    else ps[uid]={name,games:0,wins:0,isGuest:true,createdAt:Date.now()};
+    localStorage.setItem('nl_uid',uid); this._sp(ps);
+    return {uid,name,isGuest:ps[uid].isGuest!==false};
+  },
+  async signInEmail(email,pass){
+    const accs=JSON.parse(localStorage.getItem('nl_accounts')||'{}');
+    const key='em_'+hashStr(email.toLowerCase()); const a=accs[key];
+    if(!a) throw new Error('noAccount');
+    if(a.ph!==hashStr(email.toLowerCase()+'|'+pass)) throw new Error('wrongPass');
+    const ps=this._p(); const p=ps[a.uid];
+    if(!p) throw new Error('noAccount');
+    localStorage.setItem('nl_uid',a.uid); this._sp(ps);
+    return {uid:a.uid,name:p.name,isGuest:false};
+  },
+  async upgrade(email,pass){
+    const old=S.user;
+    const accs=JSON.parse(localStorage.getItem('nl_accounts')||'{}');
+    const key='em_'+hashStr(email.toLowerCase());
+    if(accs[key]) throw new Error('emailInUse');
+    const ps=this._p(); const p=ps[old.uid];
+    if(!p) throw new Error('tryAgain');
+    const uid='a_'+genCode(10);
+    accs[key]={uid,ph:hashStr(email.toLowerCase()+'|'+pass)};
+    localStorage.setItem('nl_accounts',JSON.stringify(accs));
+    ps[uid]={...p,isGuest:false}; delete ps[old.uid];
+    localStorage.setItem('nl_uid',uid); this._sp(ps);
+    return {uid,name:p.name,isGuest:false};
+  },
+  async signOut(){ localStorage.removeItem('nl_uid'); },
+  restore(){
+    const uid=localStorage.getItem('nl_uid'); if(!uid)return;
+    const p=this._p()[uid];
+    if(p) afterLogin(S.user={uid,name:p.name,isGuest:p.isGuest!==false},{skipAutoJoin:false});
+  },
+  async createLobby(){
+    const ls=this._l(); let code;
+    do{code=genCode()}while(ls[code]);
+    ls[code]={code,hostUid:S.user.uid,status:'waiting',createdAt:Date.now(),
+      players:{[S.user.uid]:{name:S.user.name,joinedAt:Date.now(),lastSeen:Date.now()}}};
+    this._sl(ls); return code;
+  },
+  async joinLobby(code){
+    const ls=this._l(); const l=ls[code];
+    if(!l) throw new Error('lobbyNotFound');
+    if(l.status!=='waiting'&&!(l.players&&l.players[S.user.uid])) throw new Error('lobbyStarted');
+    if(l.players&&l.players[S.user.uid]) l.players[S.user.uid].lastSeen=Date.now();
+    else l.players[S.user.uid]={name:S.user.name,joinedAt:Date.now(),lastSeen:Date.now()};
+    this._sl(ls);
+  },
+  watchLobby(code,cb){ this.lobbyCb=cb; return ()=>{this.lobbyCb=null}; },
+  async touch(code){
+    const ls=this._l(); const l=ls[code];
+    if(l&&l.players&&l.players[S.user.uid]){l.players[S.user.uid].lastSeen=Date.now(); this._sl(ls);}
+  },
+  async startGame(code){ const ls=this._l(); if(ls[code]){ls[code].status='playing'; this._sl(ls);} },
+  async resetGame(code){ const ls=this._l(); if(ls[code]){ls[code].status='waiting'; this._sl(ls);} },
+  async closeLobby(code){ const ls=this._l(); delete ls[code]; this._sl(ls); },
+  async leaveLobby(code){
+    const ls=this._l(); const l=ls[code]; if(!l)return;
+    if(l.hostUid===S.user.uid) delete ls[code];
+    else if(l.players) delete l.players[S.user.uid];
+    this._sl(ls);
+  },
+  async claimHost(code){
+    const ls=this._l(); const l=ls[code]; if(!l)return;
+    const act=activePlayers(l);
+    if(act.length&&act[0].uid===S.user.uid&&l.hostUid!==S.user.uid){l.hostUid=S.user.uid; this._sl(ls);}
+  },
+  watchStats(uid,cb){ this.statsCb=cb; return ()=>{this.statsCb=null}; },
+  async leaderboard(){
+    return Object.entries(this._p()).map(([uid,p])=>({uid,...p}))
+      .sort((a,b)=>(b.wins||0)-(a.wins||0)).slice(0,20);
+  },
+  async recordResult({winnerId,playerIds}){
+    const ps=this._p();
+    (playerIds||[]).forEach(id=>{ if(ps[id]) ps[id].games=(ps[id].games||0)+1; });
+    if(ps[winnerId]) ps[winnerId].wins=(ps[winnerId].wins||0)+1;
+    this._sp(ps);
+  },
+};
+/* ============ Firebase backend ============ */
+const FB_SDK='https://www.gstatic.com/firebasejs/10.12.2/';
+const FirebaseDB={
+  kind:'fb', auth:null, db:null, m:{}, lobbyCb:null, statsCb:null,
+  async init(){
+    const [A,BA,BF]=await Promise.all([
+      import(FB_SDK+'firebase-app.js'),
+      import(FB_SDK+'firebase-auth.js'),
+      import(FB_SDK+'firebase-firestore.js')
+    ]);
+    this.m={A,BA,BF};
+    const app=A.initializeApp(FIREBASE_CONFIG);
+    this.auth=BA.getAuth(app);
+    this.db=BF.getFirestore(app);
+  },
+  async signInGuest(name){
+    const {signInAnonymously}=this.m.BA;
+    const {doc,getDoc,setDoc,updateDoc,serverTimestamp}=this.m.BF;
+    const cred=await signInAnonymously(this.auth);
+    const uid=cred.user.uid, ref=doc(this.db,'players',uid), snap=await getDoc(ref);
+    let isGuest=true;
+    if(snap.exists()){
+      await updateDoc(ref,{name});
+      isGuest=snap.data().isGuest!==false;
+    }else{
+      await setDoc(ref,{name,games:0,wins:0,isGuest:true,createdAt:serverTimestamp()});
+    }
+    return {uid,name,isGuest};
+  },
+  async signInEmail(email,pass){
+    const {signInWithEmailAndPassword}=this.m.BA;
+    const {doc,getDoc,setDoc,serverTimestamp}=this.m.BF;
+    const cred=await signInWithEmailAndPassword(this.auth,email,pass);
+    const uid=cred.user.uid, ref=doc(this.db,'players',uid), snap=await getDoc(ref);
+    if(!snap.exists()){
+      const name=(email.split('@')[0]||'Player').slice(0,16);
+      await setDoc(ref,{name,games:0,wins:0,isGuest:false,createdAt:serverTimestamp()});
+      return {uid,name,isGuest:false};
+    }
+    const d=snap.data();
+    return {uid,name:d.name||'Player',isGuest:d.isGuest!==false};
+  },
+  async upgrade(email,pass){
+    const {createUserWithEmailAndPassword}=this.m.BA;
+    const {doc,getDoc,setDoc,deleteDoc}=this.m.BF;
+    const old=S.user;
+    const cred=await createUserWithEmailAndPassword(this.auth,email,pass);
+    const uid=cred.user.uid;
+    const oldRef=doc(this.db,'players',old.uid), snap=await getDoc(oldRef);
+    const base=snap.exists()?snap.data():{name:old.name,games:0,wins:0};
+    await setDoc(doc(this.db,'players',uid),{...base,name:base.name||old.name,isGuest:false});
+    if(snap.exists()) await deleteDoc(oldRef);
+    return {uid,name:base.name||old.name,isGuest:false};
+  },
+  async signOut(){ const {signOut}=this.m.BA; await signOut(this.auth); },
+  async createLobby(){
+    const {doc,getDoc,setDoc,serverTimestamp}=this.m.BF;
+    for(let i=0;i<8;i++){
+      const code=genCode(), ref=doc(this.db,'lobbies',code), snap=await getDoc(ref);
+      if(snap.exists()) continue;
+      await setDoc(ref,{code,hostUid:S.user.uid,status:'waiting',createdAt:serverTimestamp(),
+        players:{[S.user.uid]:{name:S.user.name,joinedAt:serverTimestamp(),lastSeen:serverTimestamp()}}});
+      return code;
+    }
+    throw new Error('tryAgain');
+  },
+  async joinLobby(code){
+    const {doc,getDoc,updateDoc,serverTimestamp}=this.m.BF;
+    const ref=doc(this.db,'lobbies',code), snap=await getDoc(ref);
+    if(!snap.exists()) throw new Error('lobbyNotFound');
+    const d=snap.data();
+    if(d.status!=='waiting'&&!(d.players&&d.players[S.user.uid])) throw new Error('lobbyStarted');
+    if(d.players&&d.players[S.user.uid])
+      await updateDoc(ref,{[`players.${S.user.uid}.lastSeen`]:serverTimestamp()});
+    else
+      await updateDoc(ref,{[`players.${S.user.uid}`]:{name:S.user.name,joinedAt:serverTimestamp(),lastSeen:serverTimestamp()}});
+  },
+  watchLobby(code,cb){
+    const {onSnapshot,doc}=this.m.BF;
+    return onSnapshot(doc(this.db,'lobbies',code),s=>cb(s.exists()?s.data({serverTimestamps:'estimate'}):null),e=>{console.warn('lobby snapshot error',e)});
+  },
+  async touch(code){
+    const {doc,updateDoc,serverTimestamp}=this.m.BF;
+    await updateDoc(doc(this.db,'lobbies',code),{[`players.${S.user.uid}.lastSeen`]:serverTimestamp()});
+  },
+  async startGame(code){
+    const {doc,updateDoc,serverTimestamp}=this.m.BF;
+    await updateDoc(doc(this.db,'lobbies',code),{status:'playing',startedAt:serverTimestamp()});
+  },
+  async resetGame(code){
+    const {doc,updateDoc}=this.m.BF;
+    await updateDoc(doc(this.db,'lobbies',code),{status:'waiting'});
+  },
+  async closeLobby(code){
+    const {doc,deleteDoc}=this.m.BF;
+    await deleteDoc(doc(this.db,'lobbies',code));
+  },
+  async leaveLobby(code){
+    const {doc,deleteDoc,updateDoc,deleteField}=this.m.BF;
+    const ref=doc(this.db,'lobbies',code);
+    if(S.lobbyData&&S.lobbyData.hostUid===S.user.uid) await deleteDoc(ref);
+    else await updateDoc(ref,{[`players.${S.user.uid}`]:deleteField()});
+  },
+  async claimHost(code){
+    const {doc,runTransaction}=this.m.BF;
+    const ref=doc(this.db,'lobbies',code);
+    await runTransaction(this.db,async tx=>{
+      const s=await tx.get(ref); if(!s.exists())return;
+      const d=s.data({serverTimestamps:'estimate'}), act=activePlayers(d);
+      if(act.length&&act[0].uid===S.user.uid&&d.hostUid!==S.user.uid) tx.update(ref,{hostUid:S.user.uid});
+    });
+  },
+  watchStats(uid,cb){
+    const {onSnapshot,doc}=this.m.BF;
+    return onSnapshot(doc(this.db,'players',uid),s=>cb(s.data()));
+  },
+  async leaderboard(){
+    const {collection,query,orderBy,limit,getDocs}=this.m.BF;
+    const q=query(collection(this.db,'players'),orderBy('wins','desc'),limit(20));
+    const s=await getDocs(q);
+    return s.docs.map(d=>({uid:d.id,...d.data()}));
+  },
+  async recordResult({winnerId,playerIds}){
+    const {doc,writeBatch,increment}=this.m.BF;
+    const b=writeBatch(this.db);
+    (playerIds||[]).forEach(id=>{
+      const ref=doc(this.db,'players',id);
+      if(id===winnerId) b.update(ref,{games:increment(1),wins:increment(1)});
+      else b.update(ref,{games:increment(1)});
+    });
+    await b.commit();
+  },
+  restore(){
+    const {onAuthStateChanged}=this.m.BA;
+    const {doc,getDoc,setDoc,serverTimestamp}=this.m.BF;
+    return new Promise(res=>{
+      const un=onAuthStateChanged(this.auth,async u=>{
+        un();
+        if(u){
+          const ref=doc(this.db,'players',u.uid), snap=await getDoc(ref);
+          if(snap.exists()){
+            const d=snap.data();
+            S.user={uid:u.uid,name:d.name||'Player',isGuest:d.isGuest!==false};
+          }else{
+            const name='Player-'+u.uid.slice(0,4);
+            await setDoc(ref,{name,games:0,wins:0,isGuest:true,createdAt:serverTimestamp()});
+            S.user={uid:u.uid,name,isGuest:true};
+          }
+          afterLogin(S.user,{skipAutoJoin:false});
+        }
+        res();
+      });
+    });
+  },
+};
+
+/* cross-tab sync for demo mode */
+let bc=null;
+try{ bc=new BroadcastChannel('neon-lobby'); bc.onmessage=()=>{ if(DB&&DB.kind==='demo') LocalDB._fire(); }; }catch{}
+
+/* ============ app state ============ */
+let DB=LocalDB;
+let cur='auth', hb=null;
+const S={user:null,stats:null,lobbyCode:null,lobbyData:null,unlobby:null,unstats:null,lastBoard:null};
+
+/* ============ i18n runtime ============ */
+let LANG=localStorage.getItem('nl_lang')||'fa';
+const t=k=>(I18N[LANG]&&I18N[LANG][k])??I18N.en[k]??k;
+function applyI18n(){
+  document.documentElement.lang=LANG;
+  document.documentElement.dir=LANG==='fa'?'rtl':'ltr';
+  document.querySelectorAll('[data-i18n]').forEach(el=>{el.textContent=t(el.dataset.i18n)});
+  document.querySelectorAll('[data-i18n-ph]').forEach(el=>{el.placeholder=t(el.dataset.i18nPh)});
+  $('langBtn').textContent=LANG==='fa'?'English':'فارسی';
+  renderAll();
+}
+
+/* ============ ui helpers ============ */
+const $=id=>document.getElementById(id);
+function go(name){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  $('s-'+name).classList.add('active'); cur=name; window.scrollTo(0,0);
+}
+function toast(msg,isErr=false){
+  const el=document.createElement('div');
+  el.className='toast'+(isErr?' err':''); el.textContent=msg;
+  $('toasts').appendChild(el);
+  setTimeout(()=>{el.style.opacity='0';setTimeout(()=>el.remove(),450)},2600);
+}
+const AUTH_ERR={'auth/email-already-in-use':'emailInUse','auth/invalid-email':'emailInvalid',
+  'auth/weak-password':'weakPass','auth/invalid-credential':'wrongPass','auth/wrong-password':'wrongPass',
+  'auth/user-not-found':'noAccount','auth/too-many-requests':'tooMany','auth/network-request-failed':'network'};
+function toastErr(e){
+  const k=e&&e.message||'tryAgain';
+  const key=k.startsWith('auth/')?(AUTH_ERR[k]||'network'):k;
+  toast(t(key),true);
+}
+async function copyText(s){
+  try{ await navigator.clipboard.writeText(s); return true; }
+  catch{
+    const ta=document.createElement('textarea'); ta.value=s;
+    document.body.appendChild(ta); ta.select();
+    try{document.execCommand('copy')}catch{}
+    ta.remove(); return true;
+  }
+}
+
+/* ============ renderers ============ */
+function renderAll(){ renderUserChip(); renderLobby(); renderGame(); renderBoardFromCache(); renderProfile(); }
+function renderUserChip(){
+  if(!S.user)return;
+  const st=S.stats||{};
+  $('menuName').textContent=S.user.name;
+  $('menuStats').textContent=`${t('statWins')}: ${st.wins||0} · ${t('statGames')}: ${st.games||0}`;
+  const av=$('menuAvatar');
+  av.style.background=`hsl(${nameHue(S.user.name)} 85% 65%)`;
+  av.textContent=(S.user.name[0]||'?').toUpperCase();
+}
+function renderLobby(){
+  const d=S.lobbyData; if(!d)return;
+  $('lobbyCodeEl').textContent=d.code||S.lobbyCode;
+  const act=activePlayers(d);
+  $('pcount').textContent=act.length;
+  $('plist').innerHTML=act.map(p=>{
+    const isH=p.uid===d.hostUid, isMe=p.uid===S.user.uid;
+    return `<div class="prow"><div class="avatar" style="background:hsl(${nameHue(p.name)} 85% 65%)">${esc((p.name[0]||'?')).toUpperCase()}</div><div class="pname">${esc(p.name)}</div>${isH?`<span class="badge host">👑 ${t('host')}</span>`:''}${isMe?`<span class="badge you">${t('you')}</span>`:''}</div>`;
+  }).join('');
+  $('hostWarn').hidden=act.some(p=>p.uid===d.hostUid);
+  const meHost=d.hostUid===S.user.uid;
+  $('hostBtns').hidden=!meHost;
+  $('guestBtns').hidden=meHost;
+}
+function renderGame(){
+  if(!S.lobbyData&&cur!=='game')return;
+  $('gameCode').textContent=S.lobbyCode||'------';
+  const meHost=S.lobbyData&&S.lobbyData.hostUid===S.user.uid;
+  $('gameHostBtns').hidden=!meHost;
+  $('gameGuestBtns').hidden=meHost;
+}
+function renderBoardFromCache(){
+  if(cur!=='board'||!S.lastBoard)return;
+  const list=S.lastBoard;
+  if(!list.length){ $('boardBody').innerHTML=`<tr><td colspan="5" class="sub">${t('boardEmpty')}</td></tr>`; return; }
+  $('boardBody').innerHTML=list.map((p,i)=>{
+    const g=p.games||0,w=p.wins||0,r=g?Math.round(w/g*100)+'%':'—';
+    return `<tr class="r${i+1}"><td>${i<3?['🥇','🥈','🥉'][i]:i+1}</td><td class="tname">${esc(p.name||'?')}</td><td>${w}</td><td>${g}</td><td>${r}</td></tr>`;
+  }).join('');
+}
+function renderProfile(){
+  if(!S.user)return;
+  const st=S.stats||{}, g=st.games||0, w=st.wins||0;
+  $('stGames').textContent=g;
+  $('stWins').textContent=w;
+  $('stRate').textContent=(g?Math.round(w/g*100):0)+'%';
+  $('accType').textContent=S.user.isGuest?t('accountGuest'):t('accountPerm');
+  $('accType').className='badge '+(S.user.isGuest?'you':'host');
+  $('upgradeBox').hidden=!S.user.isGuest;
+}
+
+/* ============ flows ============ */
+function afterLogin(u,{skipAutoJoin=true}={}){
+  S.user=u; S.stats=null;
+  go('menu'); renderUserChip(); startStatsWatch();
+  if(!skipAutoJoin) maybeAutoJoin();
+}
+function startStatsWatch(){
+  stopStats();
+  S.unstats=DB.watchStats(S.user.uid,d=>{ S.stats=d||{games:0,wins:0}; renderUserChip(); if(cur==='profile')renderProfile(); });
+}
+function stopStats(){ if(S.unstats){S.unstats();} S.unstats=null; }
+function maybeAutoJoin(){
+  const c=new URLSearchParams(location.search).get('lobby');
+  if(c){ history.replaceState({},'',location.pathname); joinFlow(c); }
+}
+async function joinFlow(raw){
+  const code=(raw||'').trim().toUpperCase();
+  if(!/^[A-Z0-9]{6}$/.test(code)){ toast(t('codeBad'),true); return; }
+  try{ await DB.joinLobby(code); enterLobby(code); toast(t('joinedToast')); }
+  catch(e){ toastErr(e); }
+}
+function enterLobby(code){
+  S.lobbyCode=code; S.lobbyData=null;
+  if(S.unlobby){S.unlobby();}
+  S.unlobby=DB.watchLobby(code,onLobbyData);
+  clearInterval(hb);
+  const touch=()=>DB.touch(code).catch(()=>{});
+  touch(); hb=setInterval(touch,20000);
+  go('lobby'); renderLobby();
+}
+function exitLobbyUI(){
+  clearInterval(hb); hb=null;
+  if(S.unlobby){S.unlobby();} S.unlobby=null;
+  S.lobbyCode=null; S.lobbyData=null;
+}
+function onLobbyData(d){
+  if(!d){ if(S.lobbyCode){ toast(t('lobbyClosed')); exitLobbyUI(); go('menu'); } return; }
+  S.lobbyData=d;
+  const act=activePlayers(d);
+  if(act.length&&!act.some(p=>p.uid===d.hostUid)&&act[0].uid===S.user.uid)
+    DB.claimHost(S.lobbyCode).catch(()=>{});
+  if(d.status==='playing'){ if(cur!=='game') go('game'); }
+  else if(cur==='game'){ go('lobby'); }
+  renderLobby(); renderGame();
+}
+async function leaveFlow(){
+  const c=S.lobbyCode; exitLobbyUI();
+  try{ await DB.leaveLobby(c); }catch{}
+  go('menu');
+}
+async function closeFlow(){
+  const c=S.lobbyCode; exitLobbyUI();
+  try{ await DB.closeLobby(c); }catch{}
+  go('menu');
+}
+function loadBoard(){
+  $('boardBody').innerHTML=`<tr><td colspan="5" class="sub">${t('loading')}</td></tr>`;
+  DB.leaderboard().then(list=>{ S.lastBoard=list; renderBoardFromCache(); })
+    .catch(()=>toast(t('network'),true));
+}
+
+/* ============ public API for the future game module ============ */
+window.GameAPI={
+  getLobby:()=>S.lobbyCode?{
+    code:S.lobbyCode,
+    hostUid:S.lobbyData?S.lobbyData.hostUid:null,
+    players:activePlayers(S.lobbyData)
+  }:null,
+  getMe:()=>S.user,
+  recordResult:async (winnerId,playerIds)=>{
+    const ids=playerIds||(S.lobbyData?activePlayers(S.lobbyData).map(p=>p.uid):[S.user&&S.user.uid]);
+    await DB.recordResult({winnerId,playerIds:ids});
+  },
+};
+
+/* ============ events ============ */
+function wireEvents(){
+  $('langBtn').onclick=()=>{ LANG=LANG==='fa'?'en':'fa'; localStorage.setItem('nl_lang',LANG); applyI18n(); };
+  $('guestForm').onsubmit=async e=>{
+    e.preventDefault();
+    const name=$('nick').value.trim();
+    if(name.length<2||name.length>16){ toast(t('nameBad'),true); return; }
+    try{ afterLogin(await DB.signInGuest(name),{skipAutoJoin:false}); }
+    catch(err){ toastErr(err); }
+  };
+  $('showEmail').onclick=()=>{ $('emailBox').hidden=false; $('guestForm').hidden=true; $('showEmail').hidden=true; };
+  $('backGuest').onclick=()=>{ $('emailBox').hidden=true; $('guestForm').hidden=false; $('showEmail').hidden=false; };
+  $('emLogin').onclick=async()=>{
+    try{ afterLogin(await DB.signInEmail($('emEmail').value.trim(),$('emPass').value),{skipAutoJoin:false}); }
+    catch(e){ toastErr(e); }
+  };
+  $('btnCreate').onclick=async()=>{
+    try{ const code=await DB.createLobby(); enterLobby(code); toast(t('lobbyMade')); }
+    catch(e){ toastErr(e); }
+  };
+  $('btnJoin').onclick=()=>joinFlow($('joinCode').value);
+  $('joinCode').oninput=e=>{ e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6); };
+  $('joinCode').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); joinFlow($('joinCode').value); } };
+  $('btnCopy').onclick=async()=>{ if(await copyText(S.lobbyCode||'')) toast(t('copied')); };
+  $('btnShare').onclick=async()=>{
+    const url=location.origin+location.pathname+'?lobby='+S.lobbyCode;
+    if(await copyText(url)) toast(t('copiedLink'));
+  };
+  $('btnStart').onclick=()=>DB.startGame(S.lobbyCode).catch(()=>toast(t('network'),true));
+  $('btnBackLobby').onclick=()=>DB.resetGame(S.lobbyCode).catch(()=>{});
+  $('btnClose').onclick=closeFlow;
+  $('btnCloseGame').onclick=closeFlow;
+  $('btnLeave').onclick=leaveFlow;
+  $('btnLeaveGame').onclick=leaveFlow;
+  $('btnBoard').onclick=()=>{ go('board'); loadBoard(); };
+  $('btnBoardRefresh').onclick=loadBoard;
+  $('btnBoardBack').onclick=()=>go('menu');
+  $('btnProfile').onclick=()=>{ renderProfile(); go('profile'); };
+  $('btnProfileBack').onclick=()=>go('menu');
+  $('btnUpgrade').onclick=async()=>{
+    const em=$('upEmail').value.trim(), ps=$('upPass').value;
+    if(ps.length<6){ toast(t('weakPass'),true); return; }
+    try{
+      const u=await DB.upgrade(em,ps);
+      S.user=u; startStatsWatch(); renderProfile(); toast(t('upOk'));
+    }catch(e){ toastErr(e); }
+  };
+  const signOutFlow=async()=>{
+    if(S.lobbyCode){ const c=S.lobbyCode; exitLobbyUI(); try{await DB.leaveLobby(c)}catch{} }
+    stopStats();
+    try{ await DB.signOut(); }catch{}
+    S.user=null; S.stats=null; go('auth');
+  };
+  $('btnSignOut').onclick=signOutFlow;
+  $('btnSignOut2').onclick=signOutFlow;
+  $('demoOk').onclick=()=>{ $('demoBanner').hidden=true; localStorage.setItem('nl_demo_ack','1'); };
+}
+
+/* ============ init ============ */
+(async function init(){
+  applyI18n();
+  wireEvents();
+  if(FIREBASE_ENABLED){
+    try{ DB=FirebaseDB; await FirebaseDB.init(); }
+    catch(e){ console.warn('Firebase init failed -> demo mode:',e); DB=LocalDB; }
+  }else{
+    DB=LocalDB;
+  }
+  if(DB.kind==='demo'&&!localStorage.getItem('nl_demo_ack')) $('demoBanner').hidden=false;
+  await DB.restore();
+})();
+</script>
+</body>
+</html>
