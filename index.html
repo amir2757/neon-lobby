@@ -553,6 +553,13 @@ function activePlayers(d){
 }
 
 /* ============ Local (demo) backend ============ */
+/* demo-mode session identity: per-tab (sessionStorage) so two tabs of the
+   same browser can act as two different players; lobbies stay shared. */
+const sessUid={
+  get(){try{return sessionStorage.getItem('nl_uid')}catch{return null}},
+  set(v){try{sessionStorage.setItem('nl_uid',v)}catch{}},
+  del(){try{sessionStorage.removeItem('nl_uid')}catch{}},
+};
 const LocalDB={
   kind:'demo', lobbyCb:null, statsCb:null, chatCb:null, listsCb:null,
   _p(){try{return JSON.parse(localStorage.getItem('nl_players')||'{}')}catch{return{}}},
@@ -569,11 +576,11 @@ const LocalDB={
     try{bc&&bc.postMessage(1)}catch{}
   },
   async signInGuest(name){
-    let uid=localStorage.getItem('nl_uid'); const ps=this._p();
+    let uid=sessUid.get(); const ps=this._p();
     if(!uid||!ps[uid]) uid='g_'+genCode(10);
     if(ps[uid]) ps[uid].name=name;
     else ps[uid]={name,games:0,wins:0,isGuest:true,createdAt:Date.now()};
-    localStorage.setItem('nl_uid',uid); this._sp(ps);
+    sessUid.set(uid); this._sp(ps);
     return {uid,name,isGuest:true,emailVerified:null};
   },
   async register(name,email,pass){
@@ -585,7 +592,7 @@ const LocalDB={
     localStorage.setItem('nl_accounts',JSON.stringify(accs));
     const ps=this._p();
     ps[uid]={name,email,games:0,wins:0,isGuest:false,emailVerified:false,createdAt:Date.now()};
-    localStorage.setItem('nl_uid',uid); this._sp(ps);
+    sessUid.set(uid); this._sp(ps);
     return {uid,name,email,isGuest:false,emailVerified:false};
   },
   async signInEmail(email,pass){
@@ -595,7 +602,7 @@ const LocalDB={
     if(a.ph!==hashStr(email.toLowerCase()+'|'+pass)) throw new Error('wrongPass');
     const ps=this._p(); const p=ps[a.uid];
     if(!p) throw new Error('noAccount');
-    localStorage.setItem('nl_uid',a.uid); this._sp(ps);
+    sessUid.set(a.uid); this._sp(ps);
     return {uid:a.uid,name:p.name,email,isGuest:false,emailVerified:p.emailVerified===true};
   },
   async upgrade(email,pass){
@@ -609,18 +616,18 @@ const LocalDB={
     accs[key]={uid,ph:hashStr(email.toLowerCase()+'|'+pass)};
     localStorage.setItem('nl_accounts',JSON.stringify(accs));
     ps[uid]={...p,email,emailVerified:false,isGuest:false}; delete ps[old.uid];
-    localStorage.setItem('nl_uid',uid); this._sp(ps);
+    sessUid.set(uid); this._sp(ps);
     return {uid,name:p.name,email,isGuest:false,emailVerified:false};
   },
   async resendVerification(){},
   async checkVerification(){
-    const uid=localStorage.getItem('nl_uid'); const ps=this._p();
+    const uid=sessUid.get(); const ps=this._p();
     if(ps[uid]) ps[uid].emailVerified=true;
     this._sp(ps); return true;
   },
-  async signOut(){ localStorage.removeItem('nl_uid'); },
+  async signOut(){ sessUid.del(); },
   restore(){
-    const uid=localStorage.getItem('nl_uid'); if(!uid)return;
+    const uid=sessUid.get(); if(!uid)return;
     const p=this._p()[uid];
     if(p) afterLogin(S.user={uid,name:p.name,email:p.email||null,isGuest:p.isGuest!==false,emailVerified:p.isGuest!==false?(p.emailVerified===true):null},{skipAutoJoin:false});
   },
