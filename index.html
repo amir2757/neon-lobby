@@ -563,6 +563,7 @@ fa: {
   lobbyFull:'لابی پر است (حداکثر ۱۶ نفر).',
   kickedYou:'از لابی کیک شدی! ⛔', kickedWait:'تازه کیک شدی؛ {s} ثانیه دیگر می‌توانی برگردی.',
   joining:'در حال ورود به لابی…',
+  waitNet:'در حال اتصال به سرور… چند لحظه صبر کن',
   gamePlaceholder:'اینجا محل اجرای بازی است — ماژول بازی به‌زودی به این صفحه وصل می‌شود.',
   boardTitle:'🏆 برترین بازیکنان', rank:'رتبه', player:'بازیکن', wins:'برد', games:'بازی', winRate:'نرخ برد',
   boardEmpty:'هنوز کسی برنده نشده؛ اولین باش!', loading:'در حال بارگذاری…', refresh:'به‌روزرسانی', back:'بازگشت',
@@ -613,6 +614,7 @@ en: {
   lobbyFull:'Lobby is full (max 16 players).',
   kickedYou:'You were kicked! ⛔', kickedWait:'You were just kicked; retry in {s}s.',
   joining:'Joining lobby…',
+  waitNet:'Connecting to the server… hang on a moment',
   gamePlaceholder:'The game runs here — the game module will be plugged into this screen soon.',
   boardTitle:'🏆 Top Players', rank:'Rank', player:'Player', wins:'Wins', games:'Games', winRate:'Win rate',
   boardEmpty:'No champions yet. Be the first!', loading:'Loading…', refresh:'Refresh', back:'Back',
@@ -689,9 +691,12 @@ const MqttDB={
     const mqtt=mod.default||mod;
     this.client=mqtt.connect(MQTT_BROKER,{
       clientId:'nlb_'+genCode(10)+Date.now().toString(36),
-      clean:true, keepalive:30, reconnectPeriod:2500, connectTimeout:10000
+      clean:true, keepalive:30, reconnectPeriod:2500, connectTimeout:7000
     });
-    this.client.on('connect',()=>{ setStatus('on'); DBLog('net','broker connected'); });
+    this.client.on('connect',()=>{
+      setStatus('on'); DBLog('net','broker connected');
+      this._ensureFeeds(); /* (re)subscribe on every connect */
+    });
     this.client.on('reconnect',()=>{ setStatus('wait'); DBLog('net','reconnecting…'); });
     this.client.on('close',()=>{ setStatus('off'); DBLog('net','connection closed'); });
     this.client.on('offline',()=>setStatus('off'));
@@ -708,6 +713,12 @@ const MqttDB={
       this.client.once('connect',()=>{clearTimeout(to);res();});
       this.client.once('error',()=>{clearTimeout(to);rej(new Error('backendErr'));});
     });
+    this._ensureFeeds(); /* in case connect landed during the await */
+  },
+  _ensureFeeds(){
+    if(this.feedsReady)return;
+    this.feedsReady=true;
+    DBLog('net','subscribing global feeds');
     /* ---- global always-on feeds: states, presence, profiles, stat incs ---- */
     this._watch(TP+'/lobby/+/state',(t,pl)=>{
       const code=t.split('/')[2];
@@ -758,9 +769,8 @@ const MqttDB={
       const cb=this.statCb[uid]; if(cb)cb(p);
       this._emitBoard();
     });
-    this.feedsReady=true;
-    DBLog('net','global feeds subscribed');
     this._startProfLoop();
+    DBLog('net','global feeds subscribed');
   },
   _re(topic){
     const parts=topic.split('/').map(p=>p==='+'?'[^/]+':p==='#'?'.*':p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
@@ -918,10 +928,15 @@ const MqttDB={
     if(this.closedCodes.has(code)||this.states[code]===null) throw new Error('lobbyNotFound');
     DBLog('join',`start code=${code} uid=${S.user.uid}`);
     /* wait for the broker + global feeds first, so the 9s state window
-       is not burned while the connection is still being established */
-    const tF=Date.now();
-    while(!this.feedsReady&&Date.now()-tF<8000) await sleep(300);
-    DBLog('join',`feeds ready=${this.feedsReady} after ${Date.now()-tF}ms`);
+       is not burned while the connection is still being established.
+       A flaky public broker can take several reconnect cycles. */
+    const tF=Date.now(); let netToasted=false;
+    while(!this.feedsReady&&Date.now()-tF<25000){
+      if(!netToasted&&Date.now()-tF>3000){ netToasted=true; toast(t('waitNet')); }
+      await sleep(300);
+    }
+    if(!this.feedsReady){ DBLog('join','backend never ready in 25s → backendErr'); throw new Error('backendErr'); }
+    DBLog('join',`feeds ready after ${Date.now()-tF}ms`);
     let s=this.states[code];
     const t0=Date.now();
     while((!s||(s.d&&Date.now()-(s.d.updatedAt||0)>25000))&&Date.now()-t0<9000){
@@ -1754,12 +1769,14 @@ function wireEvents(){
   DB=MqttDB;
   try{
     await DB.init();
-    await DB.restore();
   }catch(e){
     console.warn('backend init failed:',e);
     setStatus('off');
     toast(t('backendErr'),true);
   }
+  /* restore the session even if the first connect failed — the mqtt
+     client keeps retrying and feeds come up on a later reconnect */
+  await DB.restore();
 })();
 </script>
 </body>
