@@ -488,11 +488,14 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
 /* ============================================================
    NEON LOBBY v0.5 — live multiplayer backend (zero setup)
    ------------------------------------------------------------
-   No demo mode. Everything runs on a public MQTT broker over
-   secure WebSocket (test.mosquitto.org), so lobbies, chat, kick,
+   No demo mode. Everything runs on a POOL of public MQTT brokers over
+   secure WebSocket (EMQX / Mosquitto / HiveMQ), so lobbies, chat, kick,
    bots and the lobby lists work in real time across devices
    without any configuration or account on the infra side.
-   (To self-host later, change MQTT_BROKER below — nothing else.)
+   All clients prefer broker #0, so most devices share one broker and
+   see each other; clients whose network blocks an entry fall through
+   to the next one, and 3 consecutive drops hop to the next broker.
+   (To self-host later, edit MQTT_BROKERS below — nothing else.)
 
    v0.5: fixed the multi-player join race — joins/leaves are now
    single-writer (host-authoritative) via a control topic instead
@@ -532,8 +535,16 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
    - The game module plugs into the GAME screen later; it only
      needs window.GameAPI (see bottom of this file).
    ============================================================ */
-const MQTT_URL='https://unpkg.com/mqtt@5/dist/mqtt.esm.js';
-const MQTT_BROKER='wss://test.mosquitto.org:8081/mqtt';
+const MQTT_URLS=['https://unpkg.com/mqtt@5/dist/mqtt.esm.js','https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.esm.js'];
+/* broker pool — the client races all entries and keeps the first that
+   connects (staggered, so #0 usually wins and most devices share ONE
+   broker); after 3 consecutive drops it hops to the next entry */
+const MQTT_BROKERS=[
+  'wss://broker.emqx.io:8084/mqtt',          /* EMQX public broker — fastest today */
+  'wss://test.mosquitto.org:8081/mqtt',      /* Mosquitto test broker */
+  'wss://mqtt.eclipseprojects.io:443/mqtt',  /* Mosquitto sandbox on 443 — passes most firewalls */
+  'wss://broker.hivemq.com:8884/mqtt'        /* HiveMQ public broker */
+];
 const TP='nlb7x9';
 
 /* ============ i18n ============ */
@@ -585,7 +596,7 @@ fa: {
   dbgTitle:'لاگ رویدادها', dbgClear:'پاک کردن', dbgCopy:'کپی لاگ', dbgEmpty:'لاگی ثبت نشده هنوز…',
   tryAgain:'خطا؛ دوباره تلاش کن', emailInUse:'این ایمیل قبلاً ثبت شده', noAccount:'حسابی با این ایمیل نیست',
   wrongPass:'ایمیل یا رمز اشتباه است', weakPass:'رمز باید حداقل ۶ کاراکتر باشد', emailInvalid:'ایمیل معتبر نیست',
-  backendErr:'اتصال به سرور برقرار نشد؛ اینترنت را چک کن و صفحه را رفرش کن.',
+  backendErr:'اتصال به سرور بازی برقرار نشد — تلاش خودکار در پس‌زمینه ادامه دارد؛ اگر چند بار تکرار شد، شبکه را عوض کن (مثلاً اینترنت موبایل) و صفحه را رفرش کن.',
   connOn:'سرور: متصل', connWait:'سرور: در حال اتصال…', connOff:'سرور: قطع — تلاش مجدد خودکار…',
   foot:'NEON LOBBY v0.5 — بک‌اند زنده چندنفره · GitHub Pages'
 },
@@ -636,7 +647,7 @@ en: {
   dbgTitle:'Event log', dbgClear:'Clear', dbgCopy:'Copy log', dbgEmpty:'No events logged yet…',
   tryAgain:'Error; please try again', emailInUse:'Email already registered', noAccount:'No account with this email',
   wrongPass:'Wrong email or password', weakPass:'Password must be at least 6 characters', emailInvalid:'Invalid email',
-  backendErr:'Could not reach the server; check your connection and refresh.',
+  backendErr:'Game server unreachable — auto-retry keeps running in the background. If it repeats, switch networks (e.g. mobile data) and refresh.',
   connOn:'Server: connected', connWait:'Server: connecting…', connOff:'Server: offline — auto retrying…',
   foot:'NEON LOBBY v0.5 — live multiplayer backend · GitHub Pages'
 }};
@@ -687,35 +698,113 @@ const MqttDB={
   kind:'mqtt', client:null, routes:[], subs:[], feedsReady:false,
   states:{}, revs:{}, hbs:{}, profs:{}, statCb:{}, asmCb:{}, chatBuf:{}, chatCb:{},
   listCb:null, boardCb:null, incSeen:new Set(), closedCodes:new Set(), profLoop:null, _lt:null,
+  _fails:0, _bIdx:0, _rotating:false, _bg:null, brokerUrl:null, _mqtt:null,
   async init(){
-    const mod=await import(MQTT_URL);
-    const mqtt=mod.default||mod;
-    this.client=mqtt.connect(MQTT_BROKER,{
-      clientId:'nlb_'+genCode(10)+Date.now().toString(36),
-      clean:true, keepalive:30, reconnectPeriod:4000, connectTimeout:6000
+    const mqtt=await this._loadLib();
+    this._mqtt=mqtt;
+    /* staggered race across the pool — every client starts with broker
+       #0, so reachable players land on the SAME broker and see each
+       other's lobbies; clients whose network blocks an entry fall
+       through to the next one */
+    try{
+      const w=await Promise.race([
+        this._race(MQTT_BROKERS),
+        new Promise((_,rej)=>setTimeout(()=>rej(new Error('no broker answered')),12500))
+      ]);
+      this.brokerUrl=w.url;
+      this._bIdx=MQTT_BROKERS.indexOf(w.url);
+      this._attach(w.client);
+    }catch(e){
+      /* all brokers unreachable NOW — keep retrying in the background
+         and let restore() bring the session back once one answers */
+      DBLog('err','all brokers failed — background retry every 15s');
+      if(!this._bg) this._bg=setInterval(()=>this._bgRetry(),15000);
+      throw e;
+    }
+  },
+  async _loadLib(){
+    let err=null;
+    for(const u of MQTT_URLS){
+      try{ const m=await import(u); return m.default||m; }
+      catch(e){ err=e; DBLog('net','lib cdn failed: '+u); }
+    }
+    throw err||new Error('mqtt library unavailable');
+  },
+  _mk(url){
+    return this._mqtt.connect(url,{
+      clientId:'nlb_'+genCode(10)+Date.now().toString(36)+genCode(4),
+      clean:true, keepalive:30, reconnectPeriod:4000, connectTimeout:8000
     });
-    this.client.on('connect',()=>{
-      setStatus('on'); DBLog('net','broker connected');
+  },
+  _connectOne(url,ms){
+    return new Promise((res,rej)=>{
+      const c=this._mk(url);
+      let done=false;
+      const to=setTimeout(()=>{ if(done)return; done=true; try{c.end(true);}catch{} rej(new Error('timeout')); },ms);
+      c.once('connect',()=>{ if(done)return; done=true; clearTimeout(to); res({client:c,url}); });
+      c.once('error',e=>{ if(done)return; done=true; clearTimeout(to); try{c.end(true);}catch{} rej(e); });
+    });
+  },
+  async _race(pool){
+    const att=pool.map((url,i)=>new Promise((res,rej)=>setTimeout(()=>{
+      this._connectOne(url,7000).then(w=>res(w)).catch(rej);
+    },i*350)));
+    const w=await Promise.any(att);
+    /* close the losing sockets — some may have connected meanwhile */
+    att.forEach(p=>p.then(x=>{ if(x&&x.client!==w.client){ try{x.client.end(true);}catch{} } }).catch(()=>{}));
+    return w;
+  },
+  _attach(c){
+    this.client=c;
+    c.on('connect',()=>{
+      setStatus('on'); this._fails=0;
+      if(this._bg){ clearInterval(this._bg); this._bg=null; }
+      this._rotating=false;
+      DBLog('net','broker connected');
       this._ensureFeeds(); /* (re)subscribe global feeds once */
       if(this.subs.length>4){ this._sub(this.subs.slice()); DBLog('net',`re-armed ${this.subs.length} subscription(s)`); }
     });
-    this.client.on('reconnect',()=>{ setStatus('wait'); DBLog('net','reconnecting…'); });
-    this.client.on('close',()=>{ setStatus('off'); DBLog('net','connection closed'); });
-    this.client.on('offline',()=>setStatus('off'));
-    this.client.on('error',e=>{ setStatus('off'); DBLog('net','error: '+String(e&&e.message||e)); });
-    this.client.on('message',(topic,payload)=>{
+    c.on('reconnect',()=>{ setStatus('wait'); DBLog('net','reconnecting…'); });
+    c.on('close',()=>{ setStatus('off'); DBLog('net','connection closed'); this._down(); });
+    c.on('offline',()=>setStatus('off'));
+    c.on('error',e=>{ setStatus('off'); DBLog('net','error: '+String(e&&e.message||e)); this._down(); });
+    c.on('message',(topic,payload)=>{
       const pl=payload&&payload.length?payload.toString():'';
       for(const r of [...this.routes]){
         if(r.re.test(topic)){ try{ r.cb(topic,pl); }catch(e){ DBLog('err','route '+topic+': '+String(e&&e.message||e)); } }
       }
     });
-    await new Promise((res,rej)=>{
-      if(this.client.connected) return res();
-      const to=setTimeout(()=>rej(new Error('backendErr')),9000);
-      this.client.once('connect',()=>{clearTimeout(to);res();});
-      this.client.once('error',()=>{clearTimeout(to);rej(new Error('backendErr'));});
-    });
-    this._ensureFeeds(); /* in case connect landed during the await */
+  },
+  _down(){
+    if(this._rotating||this._bg)return;
+    this._fails++;
+    if(this._fails>=3) this._rotate(); /* stuck on a dead broker → hop to the next one */
+  },
+  async _rotate(){
+    if(this._rotating||!this._mqtt||!MQTT_BROKERS.length)return;
+    this._rotating=true;
+    try{
+      const next=(this._bIdx+1)%MQTT_BROKERS.length;
+      this._bIdx=next;
+      const url=MQTT_BROKERS[next];
+      DBLog('net','3 consecutive drops — rotating broker → '+url.replace('wss://',''));
+      try{ if(this.client) this.client.end(true); }catch{}
+      this.feedsReady=false; /* re-subscribe everything on the new broker */
+      const w=await this._connectOne(url,7000);
+      this.brokerUrl=url;
+      this._attach(w.client);
+      DBLog('net','broker online: '+url.replace('wss://',''));
+    }catch(e){
+      DBLog('net','rotate failed: '+String(e&&e.message||e));
+      setTimeout(()=>{ this._rotating=false; this._down(); },12000); /* keep cycling the pool */
+      return;
+    }
+    this._rotating=false;
+  },
+  _bgRetry(){
+    if(this.client&&this.client.connected){ if(this._bg){ clearInterval(this._bg); this._bg=null; } return; }
+    DBLog('net','background retry: cycling broker pool');
+    this._rotate();
   },
   _ensureFeeds(){
     if(this.feedsReady)return;
