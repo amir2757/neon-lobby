@@ -824,29 +824,37 @@ const MqttDB={
   },
   /* ---------- broker sweep: find the broker that actually hosts a lobby ---------- */
   _probeState(url,topic,ms){
-    /* one-shot probe: connect, subscribe, wait for the retained state */
+    /* one-shot probe: connect (4s cap — dead brokers fail fast), then
+       wait ms for the retained/live state (one republish cycle) */
     return new Promise(res=>{
       let done=false, c=null;
-      const fin=v=>{ if(done)return; done=true; try{ if(c)c.end(true);}catch{}; res(v); };
+      const fin=v=>{ if(done)return; done=true; clearTimeout(connTo); clearTimeout(stateTo); try{ if(c)c.end(true);}catch{}; res(v); };
       try{ c=this._mk(url); }catch(e){ return fin(false); }
-      const to=setTimeout(()=>fin(false),ms+4000);
-      c.once('connect',()=>{ try{ c.subscribe(topic,{qos:1}); }catch(e){ fin(false); } });
+      const connTo=setTimeout(()=>fin(false),4000);
+      let stateTo=null;
+      c.once('connect',()=>{
+        clearTimeout(connTo);
+        stateTo=setTimeout(()=>fin(false),ms);
+        try{ c.subscribe(topic,{qos:1}); }catch(e){ fin(false); }
+      });
       c.on('message',(t,p)=>{
         if(t!==topic)return;
         const d=this._parse(p&&p.length?p.toString():'');
-        clearTimeout(to); fin(!!(d&&d.players&&!d.closed));
+        fin(!!(d&&d.players&&!d.closed));
       });
-      c.once('error',()=>{ clearTimeout(to); fin(false); });
+      c.once('error',()=>fin(false));
     });
   },
-  async _sweepLobby(code,perMs=2200){
+  async _sweepLobby(code,perMs=5000){
     /* probe every OTHER broker in the pool for the lobby's retained state */
     for(let i=0;i<MQTT_BROKERS.length;i++){
       if(i===this._bIdx)continue;
       const url=MQTT_BROKERS[i];
+      const t=Date.now();
       DBLog('join','sweep: probing '+url.replace('wss://',''));
       let hit=false;
       try{ hit=await this._probeState(url,TP+'/lobby/'+code+'/state',perMs); }catch(e){}
+      DBLog('join',`sweep: ${url.replace('wss://','').split('/')[0]} → ${hit?'HIT':'miss'} in ${Date.now()-t}ms`);
       if(hit){ DBLog('join','sweep: lobby found on '+url.replace('wss://','')); return i; }
     }
     DBLog('join','sweep: lobby not on any broker');
@@ -1100,6 +1108,9 @@ const MqttDB={
             DBLog('join','hopped to host broker — waiting for state');
             continue;
           }catch(e){ DBLog('join','hop failed: '+String(e&&e.message||e)); }
+        }else{
+          t0=Date.now()-5000; /* 4s grace — the host's next 8s republish may land here */
+          DBLog('join','sweep missed — grace window for host republish');
         }
       }
       await sleep(300);
