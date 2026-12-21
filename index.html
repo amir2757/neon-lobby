@@ -691,7 +691,7 @@ const MqttDB={
     const mqtt=mod.default||mod;
     this.client=mqtt.connect(MQTT_BROKER,{
       clientId:'nlb_'+genCode(10)+Date.now().toString(36),
-      clean:true, keepalive:30, reconnectPeriod:2500, connectTimeout:7000
+      clean:true, keepalive:30, reconnectPeriod:4000, connectTimeout:6000
     });
     this.client.on('connect',()=>{
       setStatus('on'); DBLog('net','broker connected');
@@ -936,11 +936,11 @@ const MqttDB={
        is not burned while the connection is still being established.
        A flaky public broker can take several reconnect cycles. */
     const tF=Date.now(); let netToasted=false;
-    while(!this.feedsReady&&Date.now()-tF<25000){
+    while(!this.feedsReady&&Date.now()-tF<40000){
       if(!netToasted&&Date.now()-tF>3000){ netToasted=true; toast(t('waitNet')); }
       await sleep(300);
     }
-    if(!this.feedsReady){ DBLog('join','backend never ready in 25s → backendErr'); throw new Error('backendErr'); }
+    if(!this.feedsReady){ DBLog('join','backend never ready in 40s → backendErr'); throw new Error('backendErr'); }
     DBLog('join',`feeds ready after ${Date.now()-tF}ms`);
     let s=this.states[code];
     const t0=Date.now();
