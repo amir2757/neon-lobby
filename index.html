@@ -1648,6 +1648,7 @@ const NLGame={
       this.frame=document.createElement('iframe');
       this.frame.id='gframe'; this.frame.className='game-iframe'; this.frame.title='Jaliz';
       this.frame.src='jaliz.html';
+      this.frame.allow='fullscreen'; this.frame.setAttribute('allowfullscreen',''); /* دکمهٔ تمام‌صفحهٔ داخل ماژول بازی */
       this.frame.addEventListener('load',()=>{ this.ready=false; this.init(); });
       wrap.appendChild(this.frame);
     }

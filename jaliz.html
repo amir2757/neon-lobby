@@ -2044,5 +2044,93 @@ function nlReplay(m){
 }
 })();
 </script>
+
+<!-- ---------- بزرگ‌نمایی صفحهٔ بازی: دکمه‌ها + Ctrl+چرخ ماوس + پینچ لمسی + تمام‌صفحه ---------- -->
+<style>
+#zoombar{position:fixed; left:10px; bottom:10px; z-index:45; display:flex; gap:4px; padding:4px;
+  background:rgba(30,18,8,.82); border:1px solid rgba(217,164,65,.45); border-radius:14px;
+  backdrop-filter:blur(4px); box-shadow:0 6px 18px #0008}
+.zbtn{min-width:40px; height:38px; padding:0 10px; font-size:16px; font-weight:700; color:var(--paper);
+  background:rgba(255,255,255,.07); border:1px solid rgba(217,164,65,.35); border-radius:10px; cursor:pointer;
+  font-family:inherit; line-height:1; display:flex; align-items:center; justify-content:center;
+  -webkit-tap-highlight-color:transparent; touch-action:manipulation}
+.zbtn:hover{background:rgba(217,164,65,.25); border-color:var(--gold)}
+.zbtn:active{transform:scale(.94)}
+.zval{min-width:58px; font-variant-numeric:tabular-nums}
+@media (max-width:640px){
+  #zoombar{left:6px; bottom:6px; padding:3px; gap:3px}
+  .zbtn{min-width:36px; height:34px; font-size:14px}
+}
+</style>
+<div id="zoombar" dir="ltr" aria-label="کنترل بزرگ‌نمایی صفحه">
+  <button id="z-out" class="zbtn" title="کوچک‌نمایی (کلید −)">−</button>
+  <button id="z-val" class="zbtn zval" title="بازگشت به اندازهٔ اصلی (کلید 0)">100%</button>
+  <button id="z-in" class="zbtn" title="بزرگ‌نمایی (کلید +)">+</button>
+  <button id="z-fs" class="zbtn" title="تمام‌صفحه">⛶</button>
+</div>
+<script>
+(function(){
+  'use strict';
+  const ZMIN=.6, ZMAX=2.5, STEP=1.15, KEY='jaliz_zoom';
+  let z=1, saveT=null;
+  const elIn=document.getElementById('z-in'), elOut=document.getElementById('z-out'),
+        elVal=document.getElementById('z-val'), elFs=document.getElementById('z-fs');
+  function apply(k,doSave){
+    z=Math.round(Math.min(ZMAX,Math.max(ZMIN,k))*100)/100;
+    document.body.style.zoom=z;
+    elVal.textContent=Math.round(z*100)+'%';
+    if(doSave){ clearTimeout(saveT); saveT=setTimeout(()=>{ try{localStorage.setItem(KEY,z);}catch{} },400); }
+  }
+  elIn.addEventListener('click',()=>apply(z*STEP,true));
+  elOut.addEventListener('click',()=>apply(z/STEP,true));
+  elVal.addEventListener('click',()=>apply(1,true));
+  /* Ctrl/⌘ + چرخ ماوس */
+  window.addEventListener('wheel',e=>{
+    if(!(e.ctrlKey||e.metaKey))return;
+    e.preventDefault();
+    apply(z*(e.deltaY<0?STEP:1/STEP),true);
+  },{passive:false});
+  /* پینچ لمسی (دو انگشت) — تک‌لمسِ بازی دست‌نخورده می‌ماند */
+  let p0=0,z0=1;
+  window.addEventListener('touchstart',e=>{
+    if(e.touches.length!==2)return;
+    p0=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+    z0=z;
+  },{passive:true});
+  window.addEventListener('touchmove',e=>{
+    if(e.touches.length!==2||!p0)return;
+    const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+    if(Math.abs(d-p0)>2){ e.preventDefault(); apply(z0*d/p0,true); }
+  },{passive:false});
+  const pinchEnd=()=>{ p0=0; };
+  window.addEventListener('touchend',pinchEnd,{passive:true});
+  window.addEventListener('touchcancel',pinchEnd,{passive:true});
+  /* کلیدهای + − 0 (وقتی داخل فیلد تایپ نمی‌کنیم) */
+  window.addEventListener('keydown',e=>{
+    const t=e.target&&e.target.tagName;
+    if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT'||(e.target&&e.target.isContentEditable))return;
+    if(e.key==='+'||e.key==='=')apply(z*STEP,true);
+    else if(e.key==='-'||e.key==='_')apply(z/STEP,true);
+    else if(e.key==='0')apply(1,true);
+  });
+  /* تمام‌صفحه */
+  elFs.addEventListener('click',()=>{
+    try{
+      if(document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen().catch(()=>toast('⚠️ مرورگر اجازهٔ تمام‌صفحه نداد.'));
+    }catch(err){ toast('⚠️ تمام‌صفحه در این مرورگر ممکن نیست.'); }
+  });
+  document.addEventListener('fullscreenchange',()=>{
+    const on=!!document.fullscreenElement;
+    elFs.textContent=on?'⤢':'⛶';
+    elFs.title=on?'خروج از تمام‌صفحه':'تمام‌صفحه';
+  });
+  /* بازیابی اندازهٔ ذخیره‌شده روی همین دستگاه */
+  try{
+    const s=parseFloat(localStorage.getItem(KEY));
+    if(s>=ZMIN&&s<=ZMAX)apply(s,false); else elVal.textContent='100%';
+  }catch(err){}
+})();
+</script>
 </body>
 </html>
