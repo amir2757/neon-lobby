@@ -1099,33 +1099,47 @@ const MqttDB={
       DBLog('join',`cached state is stale (${Math.round((Date.now()-(s.d.updatedAt||0))/1000)}s) and host heartbeat is dead → reviving immediately`);
       return this._reviveLobby(code,s.d);
     }
-    let t0=Date.now(), swept=false;
-    while((!s||(s.d&&Date.now()-(s.d.updatedAt||0)>25000))&&Date.now()-t0<9000){
+    let t0=Date.now(), probed=false, hopIdx=0, deadline=9000;
+    const candidates=MQTT_BROKERS.map((u,i)=>({u,i})).filter(x=>x.i!==this._bIdx);
+    while((!s||(s.d&&Date.now()-(s.d.updatedAt||0)>25000))&&Date.now()-t0<deadline){
       if(this.states[code]===null) throw new Error('lobbyNotFound');
       /* the lobby may live on ANOTHER broker of the pool (its host raced
-         there at page-load or rotated mid-session): sweep the pool once
-         and hop to the host's broker instead of failing with not-found */
-      if(!swept&&Date.now()-t0>=3000){
-        swept=true;
-        DBLog('join','no fresh state here — sweeping broker pool');
-        const idx=await this._sweepLobby(code);
-        if(idx>=0){
+         there at page-load or rotated mid-session): probe every candidate
+         IN PARALLEL (public brokers are flaky — a one-shot probe can miss a
+         lobby that is really there), hop to a hit; if all probes miss, hop
+         through the candidates and trust the REAL feed connection instead */
+      if(!probed&&Date.now()-t0>=2500){
+        probed=true;
+        deadline=Date.now()-t0+24000; /* probing + hopping needs more room */
+        DBLog('join','no fresh state here — probing broker pool in parallel');
+        const res=await Promise.all(candidates.map(x=>
+          this._probeState(x.u,TP+'/lobby/'+code+'/state',5000).then(h=>({i:x.i,h})).catch(()=>({i:x.i,h:false}))
+        ));
+        const hit=res.find(r=>r.h);
+        if(hit){
+          DBLog('join','sweep: lobby found on '+MQTT_BROKERS[hit.i].replace('wss://',''));
           try{
-            await this._rotateTo(idx);
+            await this._rotateTo(hit.i);
             t0=Date.now()-4000; /* fresh 5s window on the new broker */
             DBLog('join','hopped to host broker — waiting for state');
             continue;
           }catch(e){ DBLog('join','hop failed: '+String(e&&e.message||e)); }
         }else{
-          t0=Date.now()-5000; /* 4s grace — the host's next 8s republish may land here */
-          DBLog('join','sweep missed — grace window for host republish');
+          DBLog('join','probes missed everywhere — hopping through candidates with the real feed');
         }
+      }
+      if(probed&&hopIdx<candidates.length&&Date.now()-t0>=6000){
+        const x=candidates[hopIdx++];
+        DBLog('join','hop: trying '+x.u.replace('wss://',''));
+        try{ await this._rotateTo(x.i); }catch(e){ DBLog('join','hop failed: '+String(e&&e.message||e)); }
+        t0=Date.now()-4000; /* ~5s window on this broker */
+        if(hopIdx>=candidates.length) deadline=9000; /* آخرین هاپ — فقط یک پنجرهٔ ۵ ثانیه‌ای، بعد خروج */
       }
       await sleep(300);
       s=this.states[code];
     }
     const st=s&&s.d;
-    if(!st||!st.players){ DBLog('join','no state after 9s → lobbyNotFound'); throw new Error('lobbyNotFound'); }
+    if(!st||!st.players){ DBLog('join','no fresh state on any broker → lobbyNotFound'); throw new Error('lobbyNotFound'); }
     const age=Math.round((Date.now()-(st.updatedAt||0))/1000);
     DBLog('join',`cached state rev=${st.rev||0} players=${Object.keys(st.players).length} age=${age}s`);
     const k=st.kicked&&st.kicked[S.user.uid];
