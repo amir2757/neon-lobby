@@ -1092,6 +1092,13 @@ const MqttDB={
     if(!this.feedsReady){ DBLog('join','backend never ready in 40s → backendErr'); throw new Error('backendErr'); }
     DBLog('join',`feeds ready after ${Date.now()-tF}ms`);
     let s=this.states[code];
+    /* fast path: the cached retained state is STALE (≥30s old) and its host
+       has no fresh heartbeat → this lobby is abandoned; revive immediately
+       instead of burning ~25s on the 9s window + a pointless broker sweep */
+    if(s&&s.d&&s.d.players&&Date.now()-(s.d.updatedAt||0)>30000&&!this._hbFresh(code,s.d.hostUid,40000)){
+      DBLog('join',`cached state is stale (${Math.round((Date.now()-(s.d.updatedAt||0))/1000)}s) and host heartbeat is dead → reviving immediately`);
+      return this._reviveLobby(code,s.d);
+    }
     let t0=Date.now(), swept=false;
     while((!s||(s.d&&Date.now()-(s.d.updatedAt||0)>25000))&&Date.now()-t0<9000){
       if(this.states[code]===null) throw new Error('lobbyNotFound');
