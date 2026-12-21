@@ -681,7 +681,7 @@ function clearPersistUid(){
 }
 /* ============ live MQTT backend (resilient, cross-device, zero setup) ============ */
 const MqttDB={
-  kind:'mqtt', client:null, routes:[],
+  kind:'mqtt', client:null, routes:[], feedsReady:false,
   states:{}, revs:{}, hbs:{}, profs:{}, statCb:{}, asmCb:{}, chatBuf:{}, chatCb:{},
   listCb:null, boardCb:null, incSeen:new Set(), closedCodes:new Set(), profLoop:null, _lt:null,
   async init(){
@@ -758,6 +758,8 @@ const MqttDB={
       const cb=this.statCb[uid]; if(cb)cb(p);
       this._emitBoard();
     });
+    this.feedsReady=true;
+    DBLog('net','global feeds subscribed');
     this._startProfLoop();
   },
   _re(topic){
@@ -915,6 +917,11 @@ const MqttDB={
   async joinLobby(code){
     if(this.closedCodes.has(code)||this.states[code]===null) throw new Error('lobbyNotFound');
     DBLog('join',`start code=${code} uid=${S.user.uid}`);
+    /* wait for the broker + global feeds first, so the 9s state window
+       is not burned while the connection is still being established */
+    const tF=Date.now();
+    while(!this.feedsReady&&Date.now()-tF<8000) await sleep(300);
+    DBLog('join',`feeds ready=${this.feedsReady} after ${Date.now()-tF}ms`);
     let s=this.states[code];
     const t0=Date.now();
     while((!s||(s.d&&Date.now()-(s.d.updatedAt||0)>25000))&&Date.now()-t0<9000){
