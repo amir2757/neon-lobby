@@ -1161,7 +1161,7 @@ const MqttDB={
     return this._watch(TP+'/lobby/'+code+'/ctl',(t,pl)=>{
       if(!pl)return;
       const d=this._parse(pl);
-      if(d)cb(d);
+      if(d)cb(code,d);
     });
   },
   async ctlJoin(code,m){
@@ -1535,6 +1535,7 @@ function enterLobby(code){
 }
 function hostCtl(code,m){
   if(!m||!m.uid)return;
+  DBLog('host','ctl '+m.kind+' from '+(m.name||m.uid));
   if(m.kind==='join') DB.ctlJoin(code,m).catch(e=>DBLog('err','ctlJoin: '+String(e&&e.message||e)));
   else if(m.kind==='leave') DB.ctlLeave(code,m).catch(e=>DBLog('err','ctlLeave: '+String(e&&e.message||e)));
 }
@@ -1613,6 +1614,8 @@ window.GameAPI={
   },
   spendCoins:async n=>{ await DB.spendCoins(n); },
 };
+/* debug hook for live diagnostics (used by the event-log panel workflow) */
+window.NLDebug={ get DB(){return DB;}, get S(){return S;}, DBLog };
 
 /* ============ events ============ */
 function wireEvents(){
