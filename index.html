@@ -786,29 +786,71 @@ const MqttDB={
   },
   async _rotate(){
     if(this._rotating||!this._mqtt||!MQTT_BROKERS.length)return;
+    const next=(this._bIdx+1)%MQTT_BROKERS.length;
+    try{ await this._rotateTo(next); }
+    catch(e){
+      DBLog('net','rotate failed: '+String(e&&e.message||e));
+      setTimeout(()=>{ this._rotating=false; this._down(); },12000); /* keep cycling the pool */
+    }
+  },
+  async _rotateTo(idx){
+    if(this._rotating||!this._mqtt)return;
     this._rotating=true;
     try{
-      const next=(this._bIdx+1)%MQTT_BROKERS.length;
-      this._bIdx=next;
-      const url=MQTT_BROKERS[next];
-      DBLog('net','3 consecutive drops — rotating broker → '+url.replace('wss://',''));
+      this._bIdx=idx;
+      const url=MQTT_BROKERS[idx];
+      DBLog('net','switching broker → '+url.replace('wss://',''));
       try{ if(this.client) this.client.end(true); }catch{}
-      this.feedsReady=false; /* re-subscribe everything on the new broker */
+      this.feedsReady=false;
+      /* cached states from the OLD broker would suppress the new broker's
+         retained copies via the rev guard — keep only our own hosted
+         lobbies, everything else re-lands from retained messages */
+      Object.entries(this.states).forEach(([c,sv])=>{
+        if(sv&&sv.d&&sv.d.hostUid&&S.user&&sv.d.hostUid===S.user.uid)return;
+        delete this.states[c]; delete this.revs[c];
+      });
       const w=await this._connectOne(url,7000);
       this.brokerUrl=url;
       this._attach(w.client);
       DBLog('net','broker online: '+url.replace('wss://',''));
-    }catch(e){
-      DBLog('net','rotate failed: '+String(e&&e.message||e));
-      setTimeout(()=>{ this._rotating=false; this._down(); },12000); /* keep cycling the pool */
-      return;
-    }
-    this._rotating=false;
+      const t0=Date.now();
+      while(!this.feedsReady&&Date.now()-t0<8000) await sleep(150);
+    }finally{ this._rotating=false; }
   },
   _bgRetry(){
     if(this.client&&this.client.connected){ if(this._bg){ clearInterval(this._bg); this._bg=null; } return; }
     DBLog('net','background retry: cycling broker pool');
     this._rotate();
+  },
+  /* ---------- broker sweep: find the broker that actually hosts a lobby ---------- */
+  _probeState(url,topic,ms){
+    /* one-shot probe: connect, subscribe, wait for the retained state */
+    return new Promise(res=>{
+      let done=false, c=null;
+      const fin=v=>{ if(done)return; done=true; try{ if(c)c.end(true);}catch{}; res(v); };
+      try{ c=this._mk(url); }catch(e){ return fin(false); }
+      const to=setTimeout(()=>fin(false),ms+4000);
+      c.once('connect',()=>{ try{ c.subscribe(topic,{qos:1}); }catch(e){ fin(false); } });
+      c.on('message',(t,p)=>{
+        if(t!==topic)return;
+        const d=this._parse(p&&p.length?p.toString():'');
+        clearTimeout(to); fin(!!(d&&d.players&&!d.closed));
+      });
+      c.once('error',()=>{ clearTimeout(to); fin(false); });
+    });
+  },
+  async _sweepLobby(code,perMs=2200){
+    /* probe every OTHER broker in the pool for the lobby's retained state */
+    for(let i=0;i<MQTT_BROKERS.length;i++){
+      if(i===this._bIdx)continue;
+      const url=MQTT_BROKERS[i];
+      DBLog('join','sweep: probing '+url.replace('wss://',''));
+      let hit=false;
+      try{ hit=await this._probeState(url,TP+'/lobby/'+code+'/state',perMs); }catch(e){}
+      if(hit){ DBLog('join','sweep: lobby found on '+url.replace('wss://','')); return i; }
+    }
+    DBLog('join','sweep: lobby not on any broker');
+    return -1;
   },
   _ensureFeeds(){
     if(this.feedsReady)return;
@@ -1041,9 +1083,25 @@ const MqttDB={
     if(!this.feedsReady){ DBLog('join','backend never ready in 40s → backendErr'); throw new Error('backendErr'); }
     DBLog('join',`feeds ready after ${Date.now()-tF}ms`);
     let s=this.states[code];
-    const t0=Date.now();
+    let t0=Date.now(), swept=false;
     while((!s||(s.d&&Date.now()-(s.d.updatedAt||0)>25000))&&Date.now()-t0<9000){
       if(this.states[code]===null) throw new Error('lobbyNotFound');
+      /* the lobby may live on ANOTHER broker of the pool (its host raced
+         there at page-load or rotated mid-session): sweep the pool once
+         and hop to the host's broker instead of failing with not-found */
+      if(!swept&&Date.now()-t0>=3000){
+        swept=true;
+        DBLog('join','no fresh state here — sweeping broker pool');
+        const idx=await this._sweepLobby(code);
+        if(idx>=0){
+          try{
+            await this._rotateTo(idx);
+            t0=Date.now()-4000; /* fresh 5s window on the new broker */
+            DBLog('join','hopped to host broker — waiting for state');
+            continue;
+          }catch(e){ DBLog('join','hop failed: '+String(e&&e.message||e)); }
+        }
+      }
       await sleep(300);
       s=this.states[code];
     }
