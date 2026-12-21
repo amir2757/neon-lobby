@@ -190,6 +190,7 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
 /* ---- game placeholder ---- */
 .game-frame{border:2px solid rgba(139,92,246,.5);border-radius:20px;padding:clamp(30px,10vw,56px) 16px;text-align:center;background:rgba(139,92,246,.06);box-shadow:0 0 40px rgba(139,92,246,.15),inset 0 0 40px rgba(139,92,246,.06)}
 .game-frame .big{font-family:var(--font-title);font-size:clamp(1.8rem,8vw,2.6rem);letter-spacing:.25em;color:#c4b5fd;text-shadow:0 0 18px rgba(139,92,246,.7);animation:pulse2 2s ease-in-out infinite}
+.game-iframe{display:block;width:100%;height:min(76vh,700px);border:0;border-radius:16px;background:#1c2a10}
 @keyframes pulse2{0%,100%{opacity:.85}50%{opacity:1}}
 /* ---- live chat ---- */
 .chat-panel{display:flex;flex-direction:column}
@@ -394,7 +395,7 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
           <span class="h2" data-i18n="lobbyTitle"></span>
           <span class="pill" id="gameCode"></span>
         </div>
-        <div class="game-frame mt16">
+        <div class="game-frame mt16" id="gameFrame">
           <div class="big">GAME</div>
           <p class="sub mt12" data-i18n="gamePlaceholder"></p>
         </div>
@@ -1254,10 +1255,24 @@ const MqttDB={
     return up;
   },
   async startGame(code){ await this._mutate(code,()=>({status:'playing'})); },
-  async resetGame(code){ await this._mutate(code,()=>({status:'waiting'})); },
+  async resetGame(code){ this.clearGame(code); await this._mutate(code,()=>({status:'waiting'})); },
+  /* ---------- jaliz game sync (retained snapshot + click relay) ---------- */
+  watchGame(code,cb){
+    const un1=this._watch(TP+'/lobby/'+code+'/game',(t,pl)=>{
+      if(!pl)return; const d=this._parse(pl); if(d&&d.g)cb(d,null);
+    });
+    const un2=this._watch(TP+'/lobby/'+code+'/gctl',(t,pl)=>{
+      if(!pl)return; const d=this._parse(pl); if(d&&d.act)cb(null,d);
+    });
+    return ()=>{ un1(); un2(); };
+  },
+  pubGame(code,snap){ this._pub(TP+'/lobby/'+code+'/game',snap,{qos:1}); },
+  pubGameCtl(code,msg){ this._pubE(TP+'/lobby/'+code+'/gctl',msg,{qos:1}); },
+  clearGame(code){ try{ this.client.publish(TP+'/lobby/'+code+'/game','',{retain:true,qos:1}); }catch(e){} },
   async closeLobby(code){
     this.closedCodes.add(code);
     this.states[code]=null;
+    this.clearGame(code);
     this._pubE(TP+'/lobby/'+code+'/state',{closed:true,code},{qos:1});
     this._pub(TP+'/lobby/'+code+'/state',null,{qos:1});
     this._pub(TP+'/lobby/'+code+'/chatlog',null,{qos:1});
@@ -1576,6 +1591,84 @@ function renderLobby(){
     $('btnAddBot').disabled=members>=MAX_PLAYERS;
   }
 }
+/* ============ JALIZ game bridge (iframe host/mirror) ============ */
+const NLGame={
+  frame:null, role:null, initedRole:null, ready:false, snap:null,
+  lastPub:0, pendSnap:null, _t:null, overSent:false, un:null,
+  enter(){
+    const d=S.lobbyData; if(!d||!S.user)return;
+    const wrap=$('gameFrame'); if(!wrap)return;
+    if(!this.frame){
+      wrap.innerHTML='';
+      this.frame=document.createElement('iframe');
+      this.frame.id='gframe'; this.frame.className='game-iframe'; this.frame.title='Jaliz';
+      this.frame.src='jaliz.html';
+      this.frame.addEventListener('load',()=>{ this.ready=false; this.init(); });
+      wrap.appendChild(this.frame);
+    }
+    this.role=(d.hostUid===S.user.uid)?'host':'mirror';
+    if(this.ready && this.role!==this.initedRole){ this.init(); }
+    else if(!this.ready){ /* waiting for load */ }
+    if(!this.un)this.un=DB.watchGame(S.lobbyCode,(snap,msg)=>this.onNet(snap,msg));
+  },
+  exit(){
+    if(this.un){this.un();} this.un=null;
+    this.ready=false; this.snap=null; this.overSent=false;
+    this.role=null; this.initedRole=null; this.pendSnap=null;
+    const wrap=$('gameFrame');
+    if(wrap)wrap.innerHTML='<div class="big">GAME</div><p class="sub mt12" data-i18n="gamePlaceholder"></p>';
+    if(this.frame){ this.frame.remove(); this.frame=null; }
+  },
+  playersMap(){
+    const d=S.lobbyData; if(!d)return[];
+    return activePlayers(d).filter(p=>!p.isBot).slice(0,4).map((p,i)=>({uid:p.uid,name:p.name,gi:i}));
+  },
+  init(){
+    if(!this.role)return;
+    this.ready=true; this.initedRole=this.role;
+    const hums=this.playersMap();
+    const n=Math.max(2,Math.min(4,hums.length));
+    const names=[0,1,2,3].map(i=>{ const p=hums[i]; return p?p.name.slice(0,14):null; });
+    const cfg={n,rounds:3,coins:5,timer:'free',names};
+    this.post({t:'nl-init',role:this.role,myUid:S.user.uid,players:hums,cfg,
+      resume:(this.role==='host'&&this.snap&&this.snap.g&&this.snap.g.screen==='game')?this.snap:null});
+    if(this.role==='mirror'&&this.snap)this.post({t:'nl-state',snap:this.snap});
+  },
+  post(m){ try{ if(this.frame&&this.frame.contentWindow)this.frame.contentWindow.postMessage(m,'*'); }catch(e){} },
+  onNet(snap,msg){
+    if(this.role==='host'){
+      if(msg){ this.post(msg); return; }
+      if(snap&&!this.ready)this.snap=snap; /* snapshot retained برای ازسرگیری */
+      return;
+    }
+    if(this.role==='mirror'&&snap){ this.snap=snap; this.post({t:'nl-state',snap}); }
+  },
+  onFrameMsg(e){
+    const m=e.data||{};
+    if(!m.t||!this.role)return;
+    if(this.role==='host'){
+      if(m.t==='nl-state'){
+        this.snap=m.snap; this.overSent=false;
+        this.pendSnap=m.snap;
+        if(!this._t)this._t=setTimeout(()=>{ this._t=null; this.flush(); },250);
+      }
+      else if(m.t==='nl-over'){
+        if(this.overSent)return; this.overSent=true;
+        const hums=this.playersMap();
+        const wgi=m.ranked&&m.ranked[0]?m.ranked[0].gi:null;
+        const win=hums.find(p=>p.gi===wgi);
+        if(win)GameAPI.recordResult(win.uid,hums.map(p=>p.uid),3,1).catch(()=>{});
+      }
+      else if(m.t==='nl-restart'){ DB.resetGame(S.lobbyCode).catch(()=>{}); }
+    }
+    else if(this.role==='mirror'&&m.t==='nl-click'){ DB.pubGameCtl(S.lobbyCode,m).catch(()=>{}); }
+  },
+  flush(){
+    if(this.pendSnap){ this.lastPub=Date.now(); DB.pubGame(S.lobbyCode,this.pendSnap).catch(()=>{}); this.pendSnap=null; }
+  },
+};
+window.addEventListener('message',e=>{ if(NLGame.frame&&e.source===NLGame.frame.contentWindow)NLGame.onFrameMsg(e); });
+
 function renderGame(){
   if(!S.lobbyData&&cur!=='game')return;
   $('gameCode').textContent=S.lobbyCode||'------';
@@ -1691,7 +1784,8 @@ function enterLobby(code){
   S.unlobby=DB.watchLobby(code,onLobbyData);
   S.unchat=DB.watchChat(code,renderChat);
   S.unctl=DB.watchCtl(code,hostCtl);
-  DBLog('lobby','watching '+code+' (state/chat/ctl)');
+  S.ungame=DB.watchGame(code,(snap,msg)=>NLGame.onNet(snap,msg));
+  DBLog('lobby','watching '+code+' (state/chat/ctl/game)');
   renderChat([]);
   clearInterval(hb);
   const touch=()=>DB.touch(code).catch(()=>{});
@@ -1711,6 +1805,8 @@ function exitLobbyUI(){
   if(S.unlobby){S.unlobby();} S.unlobby=null;
   if(S.unchat){S.unchat();} S.unchat=null;
   if(S.unctl){S.unctl();} S.unctl=null;
+  if(S.ungame){S.ungame();} S.ungame=null;
+  NLGame.exit();
   S.lobbyCode=null; S.lobbyData=null; S.chatList=[];
   $('chatPanel').hidden=true;
 }
@@ -1724,8 +1820,8 @@ function onLobbyData(d){
   const act=activePlayers(d);
   if(act.length&&!act.some(p=>p.uid===d.hostUid)&&act[0].uid===S.user.uid)
     DB.claimHost(S.lobbyCode).catch(()=>{});
-  if(d.status==='playing'){ if(cur!=='game') go('game'); }
-  else if(cur==='game'){ go('lobby'); }
+  if(d.status==='playing'){ if(cur!=='game') go('game'); NLGame.enter(); }
+  else if(cur==='game'){ go('lobby'); NLGame.exit(); }
   renderLobby(); renderGame();
 }
 async function sendChatMsg(msg){
