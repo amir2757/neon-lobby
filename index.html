@@ -857,6 +857,10 @@ const MqttDB={
   },
   async signOut(){ clearPersistUid(); },
   async restore(){
+    /* a live session (e.g. manual login while the broker was still
+       connecting) always wins — init can resolve AFTER the user is
+       already in a lobby, and a second restore would yank them out */
+    if(S.user)return;
     let uid=sessUid.get();
     if(!uid){ try{ uid=localStorage.getItem('nl_uid'); }catch{} }
     if(!uid)return;
@@ -1548,9 +1552,9 @@ function exitLobbyUI(){
   $('chatPanel').hidden=true;
 }
 function onLobbyData(d){
-  if(!d){ if(S.lobbyCode){ toast(t('lobbyClosed')); exitLobbyUI(); go('menu'); } return; }
+  if(!d){ DBLog('lobby','empty state → treating lobby as closed'); if(S.lobbyCode){ toast(t('lobbyClosed')); exitLobbyUI(); go('menu'); } return; }
   if(S.user&&!(d.players&&d.players[S.user.uid])){
-    if(!S.leftSelf){ toast(t('kickedYou'),true); exitLobbyUI(); go('menu'); }
+    if(!S.leftSelf){ DBLog('kick','removed from lobby state (players map)'); toast(t('kickedYou'),true); exitLobbyUI(); go('menu'); }
     return;
   }
   S.lobbyData=d;
