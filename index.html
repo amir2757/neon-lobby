@@ -683,7 +683,7 @@ function clearPersistUid(){
 }
 /* ============ live MQTT backend (resilient, cross-device, zero setup) ============ */
 const MqttDB={
-  kind:'mqtt', client:null, routes:[], feedsReady:false,
+  kind:'mqtt', client:null, routes:[], subs:[], feedsReady:false,
   states:{}, revs:{}, hbs:{}, profs:{}, statCb:{}, asmCb:{}, chatBuf:{}, chatCb:{},
   listCb:null, boardCb:null, incSeen:new Set(), closedCodes:new Set(), profLoop:null, _lt:null,
   async init(){
@@ -695,7 +695,8 @@ const MqttDB={
     });
     this.client.on('connect',()=>{
       setStatus('on'); DBLog('net','broker connected');
-      this._ensureFeeds(); /* (re)subscribe on every connect */
+      this._ensureFeeds(); /* (re)subscribe global feeds once */
+      if(this.subs.length) this._sub(this.subs.slice()); /* re-arm every subscription (also covers offline-subscribe) */
     });
     this.client.on('reconnect',()=>{ setStatus('wait'); DBLog('net','reconnecting…'); });
     this.client.on('close',()=>{ setStatus('off'); DBLog('net','connection closed'); });
@@ -779,8 +780,12 @@ const MqttDB={
   _watch(topic,cb){
     const r={topic,re:this._re(topic),cb};
     this.routes.push(r);
-    try{ this.client.subscribe(topic).catch(()=>{}); }catch{}
-    return ()=>{ this.routes=this.routes.filter(x=>x!==r); try{ this.client.unsubscribe(topic).catch(()=>{}); }catch{} };
+    if(!this.subs.includes(topic))this.subs.push(topic);
+    this._sub([topic]);
+    return ()=>{ this.routes=this.routes.filter(x=>x!==r); this.subs=this.subs.filter(x=>x!==topic); try{ this.client.unsubscribe(topic).catch(()=>{}); }catch{} };
+  },
+  _sub(topics){
+    try{ this.client.subscribe(topics,{qos:1}).catch(()=>{}); }catch{}
   },
   _parse(pl){ try{ return JSON.parse(pl); }catch{ return null; } },
   _pub(topic,obj,o={}){
