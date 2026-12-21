@@ -696,7 +696,7 @@ const MqttDB={
     this.client.on('connect',()=>{
       setStatus('on'); DBLog('net','broker connected');
       this._ensureFeeds(); /* (re)subscribe global feeds once */
-      if(this.subs.length) this._sub(this.subs.slice()); /* re-arm every subscription (also covers offline-subscribe) */
+      if(this.subs.length>4){ this._sub(this.subs.slice()); DBLog('net',`re-armed ${this.subs.length} subscription(s)`); }
     });
     this.client.on('reconnect',()=>{ setStatus('wait'); DBLog('net','reconnecting…'); });
     this.client.on('close',()=>{ setStatus('off'); DBLog('net','connection closed'); });
@@ -967,19 +967,26 @@ const MqttDB={
       DBLog('join',`host silent for ~${Math.round((Date.now()-(this.hbs[code]&&this.hbs[code][st.hostUid])||0)/1000)}s → reviving`);
       return this._reviveLobby(code,st);
     }
-    /* live host → single-writer join: request, then wait for the host's state */
+    /* live host → single-writer join: request, then wait for the host's state.
+       The request is REPEATED every 2s: if the host's ctl subscription is
+       still settling (both sides just (re)connected) the first request can
+       be missed on a non-retained topic — retries converge. */
     const myUid=S.user.uid, t1=Date.now();
-    let deny=null;
+    let deny=null, lastSent=0;
     const un=this._watch(TP+'/lobby/'+code+'/ctl',(t,pl)=>{
       if(!pl)return;
       const d=this._parse(pl);
       if(d&&d.kind==='deny'&&d.uid===myUid){ deny=d.why||'joinFail'; DBLog('join',`denied by host: ${deny}`); }
     });
-    try{
+    const sendReq=()=>{
+      lastSent=Date.now();
       this._pubE(TP+'/lobby/'+code+'/ctl',{kind:'join',uid:myUid,name:S.user.name,t:Date.now()},{qos:1});
       DBLog('join','request sent → waiting for host apply');
-      while(Date.now()-t1<10000){
-        if(deny) throw new Error(deny);
+    };
+    try{
+      sendReq();
+      while(Date.now()-t1<15000){
+        if(deny){ const err=new Error(deny); if(deny==='kickedWait')err.s=10; throw err; }
         const cur=this.states[code];
         if(cur&&cur.d&&cur.d.players&&cur.d.players[myUid]){
           DBLog('join',`applied by host in ${Date.now()-t1}ms`);
@@ -987,9 +994,10 @@ const MqttDB={
           return;
         }
         if(this.states[code]===null) throw new Error('lobbyClosed');
+        if(Date.now()-lastSent>=2000) sendReq();
         await sleep(300);
       }
-      DBLog('join','host never applied in 10s → joinFail');
+      DBLog('join','host never applied in 15s → joinFail');
       throw new Error('joinFail');
     } finally{ un(); }
   },
@@ -1096,8 +1104,10 @@ const MqttDB={
     if(st&&st.players&&st.players[me]){
       const hostAlive=Date.now()-(st.updatedAt||0)<=30000&&this._hbFresh(code,st.hostUid,40000);
       if(hostAlive){
-        /* single-writer: the live host removes us (no state race) */
-        this._pubE(TP+'/lobby/'+code+'/ctl',{kind:'leave',uid:me,name:S.user.name,t:Date.now()},{qos:1});
+        /* single-writer: the live host removes us (no state race).
+           Send a few times — the host's ctl subscription may still be settling. */
+        const send=()=>this._pubE(TP+'/lobby/'+code+'/ctl',{kind:'leave',uid:me,name:S.user.name,t:Date.now()},{qos:1});
+        send(); setTimeout(send,2000); setTimeout(send,4000);
         DBLog('lobby',`ctl leave ${code}`);
       }else{
         DBLog('lobby',`direct leave ${code} (host dead)`);
