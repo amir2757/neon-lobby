@@ -1084,9 +1084,17 @@ const MqttDB={
     /* wait for the broker + global feeds first, so the 9s state window
        is not burned while the connection is still being established.
        A flaky public broker can take several reconnect cycles. */
-    const tF=Date.now(); let netToasted=false;
+    const tF=Date.now(); let netToasted=false, lastRot=tF;
     while(!this.feedsReady&&Date.now()-tF<40000){
       if(!netToasted&&Date.now()-tF>3000){ netToasted=true; toast(t('waitNet')); }
+      /* self-healing wait: if the broker we are sitting on can't deliver a
+         connection, hop to the next one instead of burning the whole 40s
+         on a dead/flaky public broker (the classic backendErr join failure) */
+      if(Date.now()-lastRot>=9000&&!this._rotating){
+        lastRot=Date.now();
+        DBLog('join','backend still not ready on this broker → rotating to the next');
+        try{ await this._rotate(); }catch(e){}
+      }
       await sleep(300);
     }
     if(!this.feedsReady){ DBLog('join','backend never ready in 40s → backendErr'); throw new Error('backendErr'); }
