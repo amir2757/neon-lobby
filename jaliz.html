@@ -2029,7 +2029,10 @@ function nlCapture(act,ds){
   if(!gateOk(act,ds))return;
   const vals={};
   if(modalOpen())$('#m-box').querySelectorAll('input').forEach(inp=>{ if(inp.id)vals[inp.id]=inp.type==='checkbox'?inp.checked:inp.value; });
-  post({t:'nl-click',act,ds,vals,rev:NL.rev});
+  /* دقت: ds همان el.dataset (DOMStringMap) است — postMessage آن را clone نمی‌کند
+     و DataCloneError بی‌صدا همه‌چیز را می‌بلعد؛ حتماً به شیء ساده تبدیل شود */
+  const plain={}; Object.keys(ds||{}).forEach(k=>{ plain[k]=ds[k]; });
+  post({t:'nl-click',act:act,ds:plain,vals:vals,rev:NL.rev});
 }
 function nlReplay(m){
   if(!m||typeof m.act!=='string')return;
