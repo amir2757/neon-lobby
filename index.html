@@ -61,7 +61,17 @@ body::after{background:radial-gradient(circle,var(--magenta),transparent 60%);bo
 .topbar{position:fixed;top:0;left:50%;transform:translateX(-50%);width:100%;max-width:1180px;z-index:20;display:flex;justify-content:space-between;align-items:center;padding:12px clamp(16px,4vw,28px);background:linear-gradient(180deg,rgba(6,10,28,.85),rgba(6,10,28,0))}
 .brand-group{display:flex;align-items:center;gap:10px}
 .brand-mini{font-family:var(--font-title);letter-spacing:.18em;color:var(--muted);font-size:.8rem;text-shadow:0 0 8px rgba(0,240,255,.3)}
-.conn-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;border:1px solid rgba(255,255,255,.25)}
+.conn-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;border:1px solid rgba(255,255,255,.25);cursor:pointer}
+/* ---- event log panel ---- */
+.dbg-panel{position:fixed;top:72px;bottom:24px;left:50%;transform:translateX(-50%);width:min(680px,94vw);background:rgba(9,13,33,.98);border:1px solid var(--line);border-radius:18px;padding:16px;z-index:70;display:flex;flex-direction:column;backdrop-filter:blur(8px);box-shadow:0 18px 50px rgba(0,0,0,.55)}
+.dbg-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.dbg-head h3{margin:0;font-size:1rem;color:var(--cyan)}
+.dbg-actions{display:flex;gap:8px}
+.dbg-actions .btn{padding:6px 14px;font-size:.8rem}
+.dbg-list{flex:1;overflow-y:auto;margin-top:10px;font-family:'Courier New',monospace;font-size:.72rem;line-height:1.6;direction:ltr;text-align:left;background:rgba(0,0,0,.35);border:1px solid rgba(141,150,201,.18);border-radius:10px;padding:10px;white-space:pre-wrap;word-break:break-word}
+.dbg-row{color:#9aa6cf}
+.dbg-row b{color:var(--cyan)}
+.dbg-t{color:#5f6f9f;margin-right:8px}
 .conn-dot.on{background:#34d399;box-shadow:0 0 10px rgba(52,211,153,.9)}
 .conn-dot.wait{background:#fbbf24;box-shadow:0 0 10px rgba(251,191,36,.9);animation:pulse2 1.1s ease-in-out infinite}
 .conn-dot.off{background:#f87171;box-shadow:0 0 10px rgba(248,113,113,.9)}
@@ -239,6 +249,18 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
   </div>
   <button class="lang-btn" id="langBtn">English</button>
 </header>
+
+<div id="dbgPanel" class="dbg-panel" hidden>
+  <div class="dbg-head">
+    <h3 data-i18n="dbgTitle"></h3>
+    <div class="dbg-actions">
+      <button id="dbgCopy" class="btn ghost" data-i18n="dbgCopy"></button>
+      <button id="dbgClear" class="btn ghost" data-i18n="dbgClear"></button>
+      <button id="dbgClose" class="btn ghost">✕</button>
+    </div>
+  </div>
+  <div id="dbgList" class="dbg-list"></div>
+</div>
 
 <main id="app">
 
@@ -463,7 +485,7 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
 
 <script type="module">
 /* ============================================================
-   NEON LOBBY v0.4 — live multiplayer backend (zero setup)
+   NEON LOBBY v0.5 — live multiplayer backend (zero setup)
    ------------------------------------------------------------
    No demo mode. Everything runs on a public MQTT broker over
    secure WebSocket (test.mosquitto.org), so lobbies, chat, kick,
@@ -471,10 +493,11 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
    without any configuration or account on the infra side.
    (To self-host later, change MQTT_BROKER below — nothing else.)
 
-   v0.4: top-right profile chip + dropdown panel with full stats
-   (wins / losses / games / total points / coins spent), extended
-   profile screen, points system (win +3, loss +1 by default) and
-   GameAPI.spendCoins(n) for the future game module.
+   v0.5: fixed the multi-player join race — joins/leaves are now
+   single-writer (host-authoritative) via a control topic instead
+   of read-modify-write by each joiner; dead lobbies are revived
+   by the first joiner instead of erroring; built-in event log
+   (diagnostics panel, click the connection dot) with copy/clear.
 
    Resilience rules (v0.3.1 — tuned against a slow/flaky public
    broker; the app no longer trusts the broker to echo our own
@@ -491,6 +514,9 @@ td.tname{text-align:start;font-weight:600;max-width:180px;overflow:hidden;text-o
 
    Topic map (prefix nlb7x9):
      nlb7x9/lobby/<CODE>/state    lobby state (retained + 8s republish)
+     nlb7x9/lobby/<CODE>/ctl      join/leave requests + deny — the live
+                                  host is the SINGLE state writer (no
+                                  read-modify-write races between joiners)
      nlb7x9/lobby/<CODE>/chat     live chat + emoji + system msgs (QoS1)
      nlb7x9/lobby/<CODE>/chatlog  retained chat history (last 30)
      nlb7x9/lobby/<CODE>/hb/<uid> retained heartbeats (presence)
@@ -550,13 +576,16 @@ fa: {
   chatTitle:'💬 چت زنده', msgPh:'پیامت را بنویس…', send:'ارسال',
   sysJoin:'{n} به لابی پیوست', sysLeft:'{n} لابی را ترک کرد', sysKick:'{n} کیک شد',
   sysBot:'ربات {n} به لابی اضافه شد', sysBotOut:'ربات {n} حذف شد', sysStart:'بازی شروع شد! 🎮',
+  sysHost:'⚡ {n} میزبان لابی شد',
   nameBad:'اسم باید ۲ تا ۱۶ حرف باشد', codeBad:'کد باید ۶ حرف لاتین/عدد باشد',
   lobbyNotFound:'لابی با این کد پیدا نشد',
+  joinFail:'ورود به لابی ناموفق بود — میزبان پاسخ نداد؛ دوباره تلاش کن.',
+  dbgTitle:'لاگ رویدادها', dbgClear:'پاک کردن', dbgCopy:'کپی لاگ', dbgEmpty:'لاگی ثبت نشده هنوز…',
   tryAgain:'خطا؛ دوباره تلاش کن', emailInUse:'این ایمیل قبلاً ثبت شده', noAccount:'حسابی با این ایمیل نیست',
   wrongPass:'ایمیل یا رمز اشتباه است', weakPass:'رمز باید حداقل ۶ کاراکتر باشد', emailInvalid:'ایمیل معتبر نیست',
   backendErr:'اتصال به سرور برقرار نشد؛ اینترنت را چک کن و صفحه را رفرش کن.',
   connOn:'سرور: متصل', connWait:'سرور: در حال اتصال…', connOff:'سرور: قطع — تلاش مجدد خودکار…',
-  foot:'NEON LOBBY v0.4 — بک‌اند زنده چندنفره · GitHub Pages'
+  foot:'NEON LOBBY v0.5 — بک‌اند زنده چندنفره · GitHub Pages'
 },
 en: {
   appSub:'Live online lobbies with unique codes, chat, bots & player stats',
@@ -597,13 +626,16 @@ en: {
   chatTitle:'💬 Live Chat', msgPh:'Type a message…', send:'Send',
   sysJoin:'{n} joined the lobby', sysLeft:'{n} left the lobby', sysKick:'{n} was kicked',
   sysBot:'Bot {n} joined the lobby', sysBotOut:'Bot {n} was removed', sysStart:'Game started! 🎮',
+  sysHost:'⚡ {n} became the lobby host',
   nameBad:'Name must be 2–16 characters', codeBad:'Code must be 6 letters/digits',
   lobbyNotFound:'No lobby found with this code',
+  joinFail:'Join failed — the host did not respond; try again.',
+  dbgTitle:'Event log', dbgClear:'Clear', dbgCopy:'Copy log', dbgEmpty:'No events logged yet…',
   tryAgain:'Error; please try again', emailInUse:'Email already registered', noAccount:'No account with this email',
   wrongPass:'Wrong email or password', weakPass:'Password must be at least 6 characters', emailInvalid:'Invalid email',
   backendErr:'Could not reach the server; check your connection and refresh.',
   connOn:'Server: connected', connWait:'Server: connecting…', connOff:'Server: offline — auto retrying…',
-  foot:'NEON LOBBY v0.4 — live multiplayer backend · GitHub Pages'
+  foot:'NEON LOBBY v0.5 — live multiplayer backend · GitHub Pages'
 }};
 
 /* ============ small utils ============ */
@@ -659,15 +691,15 @@ const MqttDB={
       clientId:'nlb_'+genCode(10)+Date.now().toString(36),
       clean:true, keepalive:30, reconnectPeriod:2500, connectTimeout:10000
     });
-    this.client.on('connect',()=>setStatus('on'));
-    this.client.on('reconnect',()=>setStatus('wait'));
-    this.client.on('close',()=>setStatus('off'));
+    this.client.on('connect',()=>{ setStatus('on'); DBLog('net','broker connected'); });
+    this.client.on('reconnect',()=>{ setStatus('wait'); DBLog('net','reconnecting…'); });
+    this.client.on('close',()=>{ setStatus('off'); DBLog('net','connection closed'); });
     this.client.on('offline',()=>setStatus('off'));
-    this.client.on('error',()=>setStatus('off'));
+    this.client.on('error',e=>{ setStatus('off'); DBLog('net','error: '+String(e&&e.message||e)); });
     this.client.on('message',(topic,payload)=>{
       const pl=payload&&payload.length?payload.toString():'';
       for(const r of [...this.routes]){
-        if(r.re.test(topic)){ try{ r.cb(topic,pl); }catch(e){ console.warn('route err',e); } }
+        if(r.re.test(topic)){ try{ r.cb(topic,pl); }catch(e){ DBLog('err','route '+topic+': '+String(e&&e.message||e)); } }
       }
     });
     await new Promise((res,rej)=>{
@@ -685,8 +717,10 @@ const MqttDB={
       if(d.closed||!d.players){ this.states[code]=null; this.revs[code]=0; this._emit(code); this._emitLists(); return; }
       const rv=d.rev||0;
       if(rv<(this.revs[code]||0))return;
+      const first=!(this.states[code]), prevRev=this.revs[code]||0;
       this.revs[code]=rv;
       this.states[code]={d,t:Date.now()};
+      if(first||rv>prevRev) DBLog('lobby',`state ${code} rev=${rv} players=${Object.keys(d.players||{}).length}${first?' (retained)':''}`);
       this._emit(code); this._emitLists();
     });
     this._watch(TP+'/lobby/+/hb/+',(t,pl)=>{
@@ -880,6 +914,7 @@ const MqttDB={
   },
   async joinLobby(code){
     if(this.closedCodes.has(code)||this.states[code]===null) throw new Error('lobbyNotFound');
+    DBLog('join',`start code=${code} uid=${S.user.uid}`);
     let s=this.states[code];
     const t0=Date.now();
     while((!s||(s.d&&Date.now()-(s.d.updatedAt||0)>25000))&&Date.now()-t0<9000){
@@ -888,20 +923,71 @@ const MqttDB={
       s=this.states[code];
     }
     const st=s&&s.d;
-    if(!st||!st.players) throw new Error('lobbyNotFound');
+    if(!st||!st.players){ DBLog('join','no state after 9s → lobbyNotFound'); throw new Error('lobbyNotFound'); }
+    const age=Math.round((Date.now()-(st.updatedAt||0))/1000);
+    DBLog('join',`cached state rev=${st.rev||0} players=${Object.keys(st.players).length} age=${age}s`);
     const k=st.kicked&&st.kicked[S.user.uid];
     if(k){
       const rem=Math.ceil((KICK_LOCK-(Date.now()-k))/1000);
       if(rem>0){const e=new Error('kickedWait'); e.s=rem; throw e;}
     }
     const member=!!st.players[S.user.uid];
-    if(st.status!=='waiting'&&!member) throw new Error('lobbyStarted');
-    if(!member&&Object.keys(st.players).length>=MAX_PLAYERS) throw new Error('lobbyFull');
-    if(!member){
-      this._publishState(code,{...st,rev:(st.rev||0)+1,
-        players:{...st.players,[S.user.uid]:{name:S.user.name,joinedAt:Date.now(),isBot:false}}});
-      try{ await this.sendChat(code,{sys:'join',name:S.user.name}); }catch{}
+    if(member){ await this.touch(code); return; }
+    if(st.status!=='waiting') throw new Error('lobbyStarted');
+    if(Object.keys(st.players).length>=MAX_PLAYERS) throw new Error('lobbyFull');
+    /* dead lobby (stale retained state + silent host) → revive as new host */
+    if(age>30&&!this._hbFresh(code,st.hostUid,40000)){
+      DBLog('join',`host silent for ~${Math.round((Date.now()-(this.hbs[code]&&this.hbs[code][st.hostUid])||0)/1000)}s → reviving`);
+      return this._reviveLobby(code,st);
     }
+    /* live host → single-writer join: request, then wait for the host's state */
+    const myUid=S.user.uid, t1=Date.now();
+    let deny=null;
+    const un=this._watch(TP+'/lobby/'+code+'/ctl',(t,pl)=>{
+      if(!pl)return;
+      const d=this._parse(pl);
+      if(d&&d.kind==='deny'&&d.uid===myUid){ deny=d.why||'joinFail'; DBLog('join',`denied by host: ${deny}`); }
+    });
+    try{
+      this._pubE(TP+'/lobby/'+code+'/ctl',{kind:'join',uid:myUid,name:S.user.name,t:Date.now()},{qos:1});
+      DBLog('join','request sent → waiting for host apply');
+      while(Date.now()-t1<10000){
+        if(deny) throw new Error(deny);
+        const cur=this.states[code];
+        if(cur&&cur.d&&cur.d.players&&cur.d.players[myUid]){
+          DBLog('join',`applied by host in ${Date.now()-t1}ms`);
+          await this.touch(code);
+          return;
+        }
+        if(this.states[code]===null) throw new Error('lobbyClosed');
+        await sleep(300);
+      }
+      DBLog('join','host never applied in 10s → joinFail');
+      throw new Error('joinFail');
+    } finally{ un(); }
+  },
+  _hbFresh(code,uid,limit){
+    if(!uid)return false;
+    const h=this.hbs[code]&&this.hbs[code][uid];
+    return !!h&&Date.now()-h<=limit;
+  },
+  async _reviveLobby(code,old){
+    if(this.closedCodes.has(code)) throw new Error('lobbyNotFound');
+    const players={};
+    if(old&&old.players){
+      Object.entries(old.players).forEach(([uid,p])=>{
+        const fresh=p.isBot||this._hbFresh(code,uid,STALE_MS)||Date.now()-(p.joinedAt||0)<STALE_MS;
+        if(fresh&&uid!==S.user.uid) players[uid]={...p};
+      });
+    }
+    players[S.user.uid]={name:S.user.name,joinedAt:Date.now(),isBot:false};
+    const st={code,hostUid:S.user.uid,status:'waiting',isPublic:old?!!old.isPublic:true,
+      createdAt:(old&&old.createdAt)||Date.now(),updatedAt:Date.now(),
+      kicked:{},rev:((old&&old.rev)||0)+1,players};
+    this._setState(code,st);
+    this._pub(TP+'/lobby/'+code+'/state',st,{qos:1});
+    DBLog('lobby',`revived ${code} as host, kept ${Object.keys(players).length-1} fresh player(s)`);
+    try{ await this.sendChat(code,{sys:'host',name:S.user.name}); }catch{}
     await this.touch(code);
   },
   watchLobby(code,cb){
@@ -979,11 +1065,19 @@ const MqttDB={
     const me=S.user.uid;
     const s=this.states[code];
     if(s&&s.d&&s.d.hostUid===me){ await this.closeLobby(code); return; }
-    if(s&&s.d&&s.d.players&&s.d.players[me]){
-      const players={...s.d.players};
-      delete players[me];
-      this._publishState(code,{...s.d,rev:(s.d.rev||0)+1,players});
-      try{ await this.sendChat(code,{sys:'left',name:S.user.name}); }catch{}
+    const st=s&&s.d;
+    if(st&&st.players&&st.players[me]){
+      const hostAlive=Date.now()-(st.updatedAt||0)<=30000&&this._hbFresh(code,st.hostUid,40000);
+      if(hostAlive){
+        /* single-writer: the live host removes us (no state race) */
+        this._pubE(TP+'/lobby/'+code+'/ctl',{kind:'leave',uid:me,name:S.user.name,t:Date.now()},{qos:1});
+        DBLog('lobby',`ctl leave ${code}`);
+      }else{
+        DBLog('lobby',`direct leave ${code} (host dead)`);
+        const players={...st.players};
+        delete players[me];
+        this._publishState(code,{...st,rev:(st.rev||0)+1,players});
+      }
     }
     this._pub(TP+'/lobby/'+code+'/hb/'+me,null,{qos:1});
   },
@@ -1020,8 +1114,50 @@ const MqttDB={
       players[uid]={...p,lastSeen:(this.hbs[code]&&this.hbs[code][uid])||p.joinedAt||0};
     });
     const act=activePlayers({players});
-    if(act.length&&act[0].uid===S.user.uid&&s.d.hostUid!==S.user.uid)
+    if(act.length&&act[0].uid===S.user.uid&&s.d.hostUid!==S.user.uid){
+      DBLog('lobby',`claiming host of ${code}`);
       await this._mutate(code,()=>({hostUid:S.user.uid}));
+    }
+  },
+  /* ---------- control topic: the live host is the single state writer ---------- */
+  watchCtl(code,cb){
+    return this._watch(TP+'/lobby/'+code+'/ctl',(t,pl)=>{
+      if(!pl)return;
+      const d=this._parse(pl);
+      if(d)cb(d);
+    });
+  },
+  async ctlJoin(code,m){
+    const s=this.states[code];
+    if(!s||!s.d||!s.d.players)return;
+    const st=s.d;
+    if(st.hostUid!==S.user.uid)return; /* only the live host writes state */
+    if(st.players[m.uid])return;
+    const k=st.kicked&&st.kicked[m.uid];
+    if(k&&Date.now()-k<KICK_LOCK){ this._denyJoin(code,m.uid,'kickedWait'); DBLog('host',`deny join ${m.name||m.uid} (kicked)`); return; }
+    if(st.status!=='waiting'){ this._denyJoin(code,m.uid,'lobbyStarted'); DBLog('host',`deny join ${m.name||m.uid} (started)`); return; }
+    if(Object.keys(st.players).length>=MAX_PLAYERS){ this._denyJoin(code,m.uid,'lobbyFull'); DBLog('host',`deny join ${m.name||m.uid} (full)`); return; }
+    const up={...st,rev:(st.rev||0)+1,
+      players:{...st.players,[m.uid]:{name:m.name||'?',joinedAt:m.t||Date.now(),isBot:false}}};
+    this._publishState(code,up);
+    DBLog('host',`applied join ${m.name||m.uid} → rev=${up.rev} n=${Object.keys(up.players).length}`);
+    try{ await this.sendChat(code,{sys:'join',name:m.name||'?'}); }catch{}
+  },
+  async ctlLeave(code,m){
+    const s=this.states[code];
+    if(!s||!s.d||!s.d.players)return;
+    const st=s.d;
+    if(st.hostUid!==S.user.uid)return;
+    if(!st.players[m.uid]||m.uid===st.hostUid)return;
+    const players={...st.players};
+    delete players[m.uid];
+    this._publishState(code,{...st,rev:(st.rev||0)+1,players});
+    DBLog('host',`applied leave ${m.name||m.uid} → rev=${st.rev+1}`);
+    try{ await this.sendChat(code,{sys:'left',name:m.name||'?'}); }catch{}
+    this._pub(TP+'/lobby/'+code+'/hb/'+m.uid,null,{qos:1});
+  },
+  _denyJoin(code,uid,why){
+    this._pubE(TP+'/lobby/'+code+'/ctl',{kind:'deny',uid,why,t:Date.now()},{qos:1});
   },
   /* ---------- stats & lists (live from global feeds) ---------- */
   seedProfile(u,publish=true){
@@ -1091,8 +1227,8 @@ const MqttDB={
 /* ============ app state ============ */
 let DB=null;
 let cur='auth', hb=null, lastMsg=0;
-const S={user:null,stats:null,lobbyCode:null,lobbyData:null,unlobby:null,unstats:null,unchat:null,unlists:null,unboard:null,
-  chatList:[],lists:{waiting:[],playing:[]},leftSelf:false,pubMode:'public',lastBoard:[]};
+const S={user:null,stats:null,lobbyCode:null,lobbyData:null,unlobby:null,unstats:null,unchat:null,unctl:null,unlists:null,unboard:null,
+  chatList:[],lists:{waiting:[],playing:[]},leftSelf:false,pubMode:'public',lastBoard:[],log:[]};
 /* ============ i18n runtime ============ */
 let LANG=localStorage.getItem('nl_lang')||'fa';
 const t=k=>(I18N[LANG]&&I18N[LANG][k])??I18N.en[k]??k;
@@ -1146,6 +1282,30 @@ async function copyText(s){
     try{document.execCommand('copy')}catch{}
     ta.remove(); return true;
   }
+}
+
+/* ============ event log (diagnostics) ============ */
+function DBLog(tag,msg){
+  try{
+    const e={t:Date.now(),tag:String(tag),msg:String(msg||'').slice(0,240)};
+    S.log.push(e);
+    if(S.log.length>250)S.log.splice(0,S.log.length-250);
+    console.debug('[NL]',e.tag,e.msg);
+    const p=$('dbgPanel');
+    if(p&&!p.hidden)renderDbg();
+  }catch{}
+}
+function renderDbg(){
+  const list=$('dbgList'); if(!list)return;
+  const rows=S.log.slice(-150).reverse();
+  list.innerHTML=rows.length?rows.map(e=>
+    `<div class="dbg-row"><span class="dbg-t">${new Date(e.t).toLocaleTimeString('en-GB')}</span><b>${esc(e.tag)}</b> ${esc(e.msg)}</div>`
+  ).join(''):`<div class="dbg-row">${t('dbgEmpty')}</div>`;
+}
+function toggleDbg(){
+  const p=$('dbgPanel');
+  p.hidden=!p.hidden;
+  if(!p.hidden)renderDbg();
 }
 
 /* ============ renderers ============ */
@@ -1236,7 +1396,7 @@ function renderLists(){
     <span class="badge live">🔴 ${t('inProgress')}</span></div>`).join('')
     :`<p class="sub" style="margin-top:10px">${t('noneYet')}</p>`;
 }
-const SYSK={join:'sysJoin',left:'sysLeft',kick:'sysKick',bot:'sysBot',botOut:'sysBotOut',start:'sysStart'};
+const SYSK={join:'sysJoin',left:'sysLeft',kick:'sysKick',bot:'sysBot',botOut:'sysBotOut',start:'sysStart',host:'sysHost'};
 const chatTime=ts=>{ try{ return new Date(ts||Date.now()).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}); }catch{ return ''; } };
 function renderChat(list){
   S.chatList=list||[];
@@ -1323,8 +1483,11 @@ function enterLobby(code){
   S.lobbyCode=code; S.lobbyData=null; S.leftSelf=false;
   if(S.unlobby){S.unlobby();} S.unlobby=null;
   if(S.unchat){S.unchat();} S.unchat=null;
+  if(S.unctl){S.unctl();} S.unctl=null;
   S.unlobby=DB.watchLobby(code,onLobbyData);
   S.unchat=DB.watchChat(code,renderChat);
+  S.unctl=DB.watchCtl(code,hostCtl);
+  DBLog('lobby','watching '+code+' (state/chat/ctl)');
   renderChat([]);
   clearInterval(hb);
   const touch=()=>DB.touch(code).catch(()=>{});
@@ -1333,10 +1496,16 @@ function enterLobby(code){
   $('lobbyCodeEl').textContent=code;
   renderLobby();
 }
+function hostCtl(code,m){
+  if(!m||!m.uid)return;
+  if(m.kind==='join') DB.ctlJoin(code,m).catch(e=>DBLog('err','ctlJoin: '+String(e&&e.message||e)));
+  else if(m.kind==='leave') DB.ctlLeave(code,m).catch(e=>DBLog('err','ctlLeave: '+String(e&&e.message||e)));
+}
 function exitLobbyUI(){
   clearInterval(hb); hb=null;
   if(S.unlobby){S.unlobby();} S.unlobby=null;
   if(S.unchat){S.unchat();} S.unchat=null;
+  if(S.unctl){S.unctl();} S.unctl=null;
   S.lobbyCode=null; S.lobbyData=null; S.chatList=[];
   $('chatPanel').hidden=true;
 }
@@ -1554,7 +1723,19 @@ function wireEvents(){
     const w=$('profWrap');
     if(w&&!w.hidden&&!w.contains(e.target))closeProfPanel();
   });
-  document.addEventListener('keydown',e=>{ if(e.key==='Escape')closeProfPanel(); });
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){ closeProfPanel(); const dp=$('dbgPanel'); if(dp&&!dp.hidden)dp.hidden=true; }
+  });
+
+  /* ---- event log panel (click the connection dot) ---- */
+  $('connDot').onclick=toggleDbg;
+  $('dbgClose').onclick=toggleDbg;
+  $('dbgClear').onclick=()=>{ S.log.length=0; renderDbg(); };
+  $('dbgCopy').onclick=async()=>{
+    const txt=S.log.map(e=>`${new Date(e.t).toISOString()} [${e.tag}] ${e.msg}`).join('\n');
+    await copyText(txt||'(empty log)');
+    toast('✓');
+  };
   $('btnSignOut2').onclick=signOutFlow;
 }
 
