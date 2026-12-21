@@ -756,14 +756,7 @@ const MqttDB={
   },
   _attach(c){
     this.client=c;
-    c.on('connect',()=>{
-      setStatus('on'); this._fails=0;
-      if(this._bg){ clearInterval(this._bg); this._bg=null; }
-      this._rotating=false;
-      DBLog('net','broker connected');
-      this._ensureFeeds(); /* (re)subscribe global feeds once */
-      if(this.subs.length>4){ this._sub(this.subs.slice()); DBLog('net',`re-armed ${this.subs.length} subscription(s)`); }
-    });
+    c.on('connect',()=>this._onConnect());
     c.on('reconnect',()=>{ setStatus('wait'); DBLog('net','reconnecting…'); });
     c.on('close',()=>{ setStatus('off'); DBLog('net','connection closed'); this._down(); });
     c.on('offline',()=>setStatus('off'));
@@ -774,6 +767,17 @@ const MqttDB={
         if(r.re.test(topic)){ try{ r.cb(topic,pl); }catch(e){ DBLog('err','route '+topic+': '+String(e&&e.message||e)); } }
       }
     });
+    /* the winner may have completed CONNACK before we attached — run the
+       connect path right now, otherwise global feeds never arm */
+    if(c.connected) this._onConnect();
+  },
+  _onConnect(){
+    setStatus('on'); this._fails=0;
+    if(this._bg){ clearInterval(this._bg); this._bg=null; }
+    this._rotating=false;
+    DBLog('net','broker connected');
+    this._ensureFeeds(); /* (re)subscribe global feeds once */
+    if(this.subs.length>4){ this._sub(this.subs.slice()); DBLog('net',`re-armed ${this.subs.length} subscription(s)`); }
   },
   _down(){
     if(this._rotating||this._bg)return;
