@@ -1128,13 +1128,17 @@ const MqttDB={
     }
     const member=!!st.players[S.user.uid];
     if(member){ await this.touch(code); return; }
-    if(st.status!=='waiting') throw new Error('lobbyStarted');
-    if(Object.keys(st.players).length>=MAX_PLAYERS) throw new Error('lobbyFull');
-    /* dead lobby (stale retained state + silent host) → revive as new host */
+    /* dead lobby (stale retained state + silent host) → revive as new host.
+       MUST run BEFORE the status check: a lobby abandoned mid-game keeps its
+       retained 'playing' snapshot on the broker forever, and without this
+       reorder it would be permanently unjoinable with a misleading
+       "game already started" error. */
     if(age>30&&!this._hbFresh(code,st.hostUid,40000)){
       DBLog('join',`host silent for ~${Math.round((Date.now()-(this.hbs[code]&&this.hbs[code][st.hostUid])||0)/1000)}s → reviving`);
       return this._reviveLobby(code,st);
     }
+    if(st.status!=='waiting') throw new Error('lobbyStarted');
+    if(Object.keys(st.players).length>=MAX_PLAYERS) throw new Error('lobbyFull');
     /* live host → single-writer join: request, then wait for the host's state.
        The request is REPEATED every 2s: if the host's ctl subscription is
        still settling (both sides just (re)connected) the first request can
@@ -1165,6 +1169,12 @@ const MqttDB={
         if(Date.now()-lastSent>=2000) sendReq();
         await sleep(300);
       }
+      if(!this._hbFresh(code,st.hostUid,45000)){
+        /* the host died right before/while we were asking (retained state
+           still looked fresh) → revive instead of a dead-end joinFail */
+        DBLog('join','host never applied and its heartbeat is stale → reviving instead of failing');
+        return this._reviveLobby(code,st);
+      }
       DBLog('join','host never applied in 15s → joinFail');
       throw new Error('joinFail');
     } finally{ un(); }
@@ -1189,6 +1199,7 @@ const MqttDB={
       kicked:{},rev:((old&&old.rev)||0)+1,players};
     this._setState(code,st);
     this._pub(TP+'/lobby/'+code+'/state',st,{qos:1});
+    this.clearGame(code); /* snapshot بازیِ رهاشده نباید باقی بماند */
     DBLog('lobby',`revived ${code} as host, kept ${Object.keys(players).length-1} fresh player(s)`);
     try{ await this.sendChat(code,{sys:'host',name:S.user.name}); }catch{}
     await this.touch(code);
