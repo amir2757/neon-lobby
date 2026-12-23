@@ -322,6 +322,7 @@ input.ans{font-family:inherit; font-size:20px; font-weight:800; text-align:cente
   <button class="btn sm ghost" data-act="open-table">🪙 جدول سکه</button>
   <button class="btn sm ghost" data-act="open-sp">⭐ کارت ویژه</button>
   <button class="btn sm ghost" data-act="open-rules">📜 راهنما</button>
+  <button class="btn sm ghost" data-act="open-settings">⚙️ تنظیمات</button>
 </div>
 <div id="main">
   <div id="board-wrap">
@@ -358,6 +359,18 @@ input.ans{font-family:inherit; font-size:20px; font-weight:800; text-align:cente
 <div id="m-ov" class="hidden"><div id="m-box"></div></div>
 <div id="toast" class="hidden"></div>
 <div id="fx"></div>
+<!-- تنظیمات محلی (خارج از مودالِ همگام‌شونده — ترجیح هر دستگاه جداست) -->
+<div id="set-ov" class="hidden">
+  <div id="set-box">
+    <div class="m-title"><span>⚙️ تنظیمات</span><button class="m-close" data-act="set-close">بستن</button></div>
+    <div class="m-row"><span class="mr-name">انیمیشن‌ها و جلوه‌های بصری</span>
+      <div class="seg" id="fx-seg">
+        <button class="segbtn" data-act="fx-toggle" data-v="1">✨ روشن</button>
+        <button class="segbtn" data-act="fx-toggle" data-v="0">🪫 خاموش</button>
+      </div></div>
+    <p style="font-size:12px;line-height:2;color:#7a5a30;margin:10px 0 0">اگر بازی روی دستگاه شما کند یا با تأخیر اجرا می‌شود، جلوه‌ها را خاموش کنید (انیمیشن کاشت، سکه‌های شناور، درخشش نوبت و تراکتور غیرفعال می‌شوند). این انتخاب فقط روی همین دستگاه ذخیره می‌شود.</p>
+  </div>
+</div>
 
 <script>
 'use strict';
@@ -435,22 +448,85 @@ function checkAns(exact, ans){
     return Math.abs(ans-exact) < 1e-6;
   return Math.abs(ans-exact) <= Math.max(0.021, Math.abs(exact)*0.002);
 }
-function parseAns(str){
-  if(typeof str!=='string') return NaN;
-  str = str.trim()
+/* ---------- نرمال‌ساز ارقام: فارسی ۰-۹ و عربی ٠-٩ و جداکننده‌ها → لاتین ---------- */
+const FA_AR='٠١٢٣٤٥٦٧٨٩';
+function normFa(s){
+  return String(s)
     .replace(/منفی\s*/g,'-')
     .replace(/[−–—]/g,'-')
-    .replace(/[٫,]/g,'.')
     .replace(/[۰-۹]/g, d=>FA.indexOf(d))
+    .replace(/[٠-٩]/g, d=>FA_AR.indexOf(d))
+    .replace(/[٫]/g,'.')
+    .replace(/[٬]/g,'')
+    .replace(/,/g,'.')
     .replace(/\s+/g,'');
-  if(!/^-?\d*\.?\d+$/.test(str)) return NaN;
-  return parseFloat(str);
+}
+function parseAns(str){
+  if(typeof str!=='string') return NaN;
+  const s=normFa(str);
+  if(!/^-?\d*\.?\d+$/.test(s)) return NaN;
+  return parseFloat(s);
 }
 // فقط رقمی مطلق (برای صورت/مخرج کسر، ممیز اعشاری و عدد زیر رادیکال)
 function rawDigits(str){
   if(typeof str!=='string') return null;
-  const s = str.trim().replace(/[۰-۹]/g, d=>FA.indexOf(d)).replace(/\s+/g,'');
+  const s=normFa(str);
   return /^\d+$/.test(s) ? s : null;
+}
+
+/* ---------- جلوه‌های بصری (قابل خاموش‌کردن از ⚙️ تنظیمات — برای دستگاه‌های ضعیف) ---------- */
+let FX={on:true};
+try{
+  const _fxs=localStorage.getItem('jaliz_fx');
+  FX.on=(_fxs==null)?!window.matchMedia('(prefers-reduced-motion: reduce)').matches:(_fxs==='1');
+}catch(_){ FX.on=true; }
+function applyFx(){
+  document.body.classList.toggle('fx-off',!FX.on);
+  const seg=document.getElementById('fx-seg');
+  if(seg) seg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',(b.dataset.v==='1')===FX.on));
+  try{ localStorage.setItem('jaliz_fx',FX.on?'1':'0'); }catch(_){}
+}
+function fxSvgPoint(x,y){ /* مختصات viewBox مزرعه (۱۲۸۰×۸۲۰) → پیکسل صفحه */
+  const svg=document.getElementById('farm'); if(!svg) return {x:window.innerWidth/2,y:window.innerHeight/2};
+  const r=svg.getBoundingClientRect();
+  return {x:r.left+x*r.width/1280, y:r.top+y*r.height/820};
+}
+function fxFloat(px,py,txt){
+  if(!FX.on) return;
+  const box=document.getElementById('fx'); if(!box) return;
+  const d=document.createElement('div'); d.className='fx-float';
+  d.textContent=txt; d.style.left=px+'px'; d.style.top=py+'px';
+  box.appendChild(d);
+  while(box.children.length>10) box.firstChild.remove();
+  setTimeout(()=>d.remove(),1500);
+}
+function fxFloatBed(gi,bi,txt){
+  const el=document.querySelector(`[data-bed="${gi}-${bi}"]`); if(!el) return;
+  try{ const b=el.getBBox(); const p=fxSvgPoint(b.x+b.width/2,b.y); fxFloat(p.x,p.y,txt); }catch(_){}
+}
+function fxPopBed(gi,bi){
+  if(!FX.on) return;
+  const el=document.querySelector(`[data-bed="${gi}-${bi}"]`); if(!el) return;
+  el.classList.remove('fx-pop'); void el.getBoundingClientRect();
+  el.classList.add('fx-pop'); setTimeout(()=>el.classList.remove('fx-pop'),650);
+}
+function fxShake(el){
+  if(!FX.on||!el||!el.classList) return;
+  el.classList.remove('fx-shake'); void el.offsetWidth;
+  el.classList.add('fx-shake'); setTimeout(()=>el.classList.remove('fx-shake'),420);
+}
+function fxGlowHud(){
+  if(!FX.on) return;
+  const h=document.getElementById('panel-hud'); if(!h) return;
+  h.classList.remove('fx-glow'); void h.offsetWidth;
+  h.classList.add('fx-glow'); setTimeout(()=>h.classList.remove('fx-glow'),1300);
+}
+function openSettings(){
+  applyFx();
+  const ov=document.getElementById('set-ov'); if(ov) ov.classList.remove('hidden');
+}
+function closeSettings(){
+  const ov=document.getElementById('set-ov'); if(ov) ov.classList.add('hidden');
 }
 // نمایش دقیق جواب: عدد صحیح، رادیکال سادهٔ (√k) یا اعشاری فارسی
 function fmtExact(x){
@@ -623,6 +699,7 @@ function shakeBed(gi, bi){
   if(el){ el.classList.add('shakeit'); setTimeout(()=>el.classList.remove('shakeit'), 550); }
 }
 function tractorRun(){
+  if(!FX.on) return;   /* با جلوه‌های خاموش، تراکتور هم نمی‌دود */
   const fx = $('#fx');
   const t = document.createElement('div'); t.className='tractor-run'; t.textContent='🚜';
   t.style.top = (window.innerHeight*0.42 + Math.random()*60) + 'px';
@@ -1144,6 +1221,7 @@ function endTurn(){
     log(`🔔 دور ${fa(G.round)} از ${fa(G.rounds)} آغاز شد.`,'hl');
     tractorRun();
   }
+  fxGlowHud();   /* ✨ درخشش پنل گروه جدید در نوبت */
   startTurn();
 }
 function freeHolder(){ return G.groups.find(x=>x!==cur() && x.hand.some(c=>c.kind==='sp'&&c.sp==='free')); }
@@ -1157,12 +1235,14 @@ function plantTo(g, card, bi, silent){
   bed.cards.push(card);
   retypeBed(bed);
   g.planted++;
+  fxPopBed(g.i, bi);   /* ✨ جلوهٔ کاشت */
   G.sel=null;
   if(!silent) log(`🌱 ${g.name} «${card.label}» را در جالیز ${fa(bi+1)} کاشت (${fa(bed.cards.length)} کارت — ${bedTypeName(bed.type)}).`);
   renderAll();
 }
 function autoPlant(id){
   if(G.busy||G.over||!cur()) return;
+  if(!nlCheckAct('__autoPlant',{},null)) return;   /* در بازی گروهی، کاشت فقط در نوبت خودت */
   if(!(G.phase==='plant'||G.phase==='trade')){ toast('کاشت فقط در فاز کاشت و معامله ممکن است.'); return; }
   const g=cur(); const loc=byId(id);
   if(!loc||loc.g!==g) return;
@@ -1312,18 +1392,21 @@ function composerValue(){
     return {ok:true, val:mul*a, text:sgn+fa(a)};
   }
   if(HV.ansMode==='frac'){
-    const nS=rawDigits((document.getElementById('ans-num')||{}).value);
-    const dS=rawDigits((document.getElementById('ans-den')||{}).value);
-    if(nS===null||dS===null) return {ok:false, err:'هم «صورت» و هم «مخرج» کسر را با رقم بنویسید.'};
+    let nRaw=normFa((document.getElementById('ans-num')||{}).value||'');
+    let dRaw=normFa((document.getElementById('ans-den')||{}).value||'');
+    if(nRaw.includes('/')&&!dRaw){ const p=nRaw.split('/'); nRaw=p[0]||''; dRaw=p[1]||''; } /* کسر «۳/۴» یک‌جا در خانهٔ صورت */
+    const nS=/^\d+$/.test(nRaw)?nRaw:null, dS=/^\d+$/.test(dRaw)?dRaw:null;
+    if(nS===null||dS===null) return {ok:false, err:'هم «صورت» و هم «مخرج» کسر را با رقم بنویسید (مثلاً ۳ و ۴، یا «۳/۴» یک‌جا).'};
     if(+dS===0) return {ok:false, err:'مخرج کسر نمی‌تواند صفر باشد.'};
     return {ok:true, val:mul*(+nS)/(+dS), text:sgn+fa(nS)+'/'+fa(dS)};
   }
   if(HV.ansMode==='dec'){
-    const wS=rawDigits((document.getElementById('ans-w')||{}).value);
-    const fS=rawDigits((document.getElementById('ans-f')||{}).value);
-    if(wS===null) return {ok:false, err:'جزء صحیح عدد اعشاری را بنویسید.'};
-    const f=fS===null?'':fS;
-    return {ok:true, val:mul*parseFloat(wS+'.'+(f||'0')), text:sgn+fa(wS)+'٫'+fa(f||'۰')};
+    let wRaw=normFa((document.getElementById('ans-w')||{}).value||'');
+    let fRaw=normFa((document.getElementById('ans-f')||{}).value||'');
+    if(wRaw.includes('.')&&!fRaw){ const p=wRaw.split('.'); wRaw=p[0]||''; fRaw=p[1]||''; } /* اعشار «۳٫۵» یک‌جا در خانهٔ صحیح */
+    const wS=/^\d+$/.test(wRaw)?wRaw:null;
+    if(wS===null||!/^\d*$/.test(fRaw)) return {ok:false, err:'عدد اعشاری را بنویسید — جزء صحیح و دهم در دو خانه (مثلاً ۳ و ۵)، یا کلاً «۳٫۵» در خانهٔ اول.'};
+    return {ok:true, val:mul*parseFloat(wS+'.'+(fRaw||'0')), text:sgn+fa(wS)+'٫'+fa(fRaw||'۰')};
   }
   const kS=rawDigits((document.getElementById('ans-rad')||{}).value);
   if(kS===null) return {ok:false, err:'عدد زیر رادیکال را بنویسید (مثلاً ۲۶ برای √۲۶).'};
@@ -1371,6 +1454,8 @@ function finishCalc(ok, coins, exact, ansText){
   if(ok){
     if(coins>0){
       g.coins+=coins;
+      fxFloatBed(gi,bi,'+'+fa(coins)+' 🪙');   /* ✨ سکه‌های خروجی از جالیز */
+      fxGlowHud();
       log(`✅ محاسبهٔ درست! پاسخ ${ansText} (= ${fmtExact(exact)}) — ${g.name} ${fa(coins)} سکه گرفت و ${fa(nCards)} کارت از جالیز حذف شد.`,'hl');
       const bedEl=document.querySelector(`[data-bed="${gi}-${bi}"]`);
       const pouch=document.getElementById('pouch-g'+gi);
@@ -1872,12 +1957,53 @@ const ACTIONS={
     startGame({n:G.cfg.n, rounds:G.cfg.rounds, coins:G.cfg.coins, timer:G.cfg.timer||'free', names});
   },
   'restart'(){ location.reload(); },
+  'open-settings'(){ openSettings(); },
+  'set-close'(){ closeSettings(); },
+  'fx-toggle'(ds){
+    FX.on=ds.v==='1';
+    applyFx();
+    toast(FX.on?'✨ انیمیشن‌ها و جلوه‌های بصری روشن شد.':'🪫 جلوه‌های بصری خاموش شد — مناسب دستگاه‌های ضعیف.');
+  },
 };
+/* ---------- گیت چندنفره: هر کلاینت فقط برای گروهِ خودش بازی می‌کند ---------- */
+let _gateToast=0;
+function nlMyInfo(){ return (window.NL&&window.NL.multi)?window.NL:null; }
+function nlCanAct(gi,act,ds){
+  const NL=nlMyInfo();
+  if(!NL) return true;               /* حالت تک‌نفره (standalone) — بدون محدودیت */
+  if(gi==null||gi<0) return false;   /* تماشاگر */
+  if(act==='tray-toggle'||act==='open-rules'||act==='rl-close'||act==='open-table'||act==='tb-close'
+    ||act==='open-settings'||act==='set-close'||act==='fx-toggle'||act==='restart') return true;
+  if(act==='cfg-n'||act==='cfg-r'||act==='cfg-c'||act==='cfg-t'||act==='start-go') return NL.mode==='host';
+  const HV_ACTS={spin:1,'submit-ans':1,'ans-mode':1,'ans-sign':1,'hv-cancel':1,'mh-close':1,'mh-back':1,'mh-switch':1,'harvest-zero':1,'harvest-stay':1};
+  if(HV_ACTS[act]) return !!(HV&&+HV.gi===gi);   /* مودال برداشت فقط مالِ گروهِ صاحبِ جالیز */
+  if(act==='free'||act==='fv-pick'){              /* برداشت آزاد: استثنای قانونیِ خارج-از-نوبت — فقط دارندهٔ کارت */
+    const tg=ds&&ds.gi!==undefined?+ds.gi:NaN;
+    return !isNaN(tg)&&tg===gi;
+  }
+  return gi===G.turnIdx;                          /* همهٔ کنش‌ها به‌عنوان گروهِ در-نوبت اجرا می‌شوند */
+}
+function nlCheckAct(act,ds,el){
+  const NL=nlMyInfo(); if(!NL) return true;
+  if(nlCanAct(NL.myGi,act,ds)) return true;
+  const now=Date.now();
+  if(now-_gateToast>1200){
+    _gateToast=now;
+    if(HV&&(act==='spin'||act==='submit-ans'||act==='ans-mode'||act==='ans-sign'||act==='hv-cancel'||act==='mh-close'||act==='mh-back'||act==='mh-switch'||act==='harvest-zero'||act==='harvest-stay')){
+      toast(`🧺 این مودال برداشتِ گروه «${G.groups[HV.gi].name}» است — فقط همان گروه می‌تواند پاسخ بدهد.`);
+    }else{
+      const g=G.groups[G.turnIdx];
+      toast(g?`⏳ نوبت گروه «${g.name}» است — فقط در نوبتِ گروه خودت می‌توانی بازی کنی.`:'⏳ هنوز نوبتی نیست.');
+    }
+  }
+  fxShake(el);
+  return false;
+}
 document.addEventListener('click', e=>{
   const el=e.target.closest('[data-act]');
   if(!el) return;
   const fn=ACTIONS[el.dataset.act];
-  if(fn) fn(el.dataset, el);
+  if(fn&&nlCheckAct(el.dataset.act, el.dataset, el)) fn(el.dataset, el);
 });
 document.addEventListener('dblclick', e=>{
   const el=e.target.closest('[data-act="card"]');
@@ -1910,6 +2036,7 @@ setInterval(()=>{
 },1000);
 
 // ---------- راه‌اندازی ----------
+applyFx();
 buildFarm();
 renderAll();
 openStart();
@@ -1927,7 +2054,9 @@ const FA='۰۱۲۳۴۵۶۷۸۹';
 document.addEventListener('input',e=>{
   const el=e.target;
   if(!el||!el.classList||!el.classList.contains('ansfield'))return;
-  const v=el.value, c=v.replace(/[0-9]/g,d=>FA[+d]).replace(/\./g,'٫').replace(/-/g,'−');
+  const v=el.value, c=v
+    .replace(/[٠-٩]/g,d=>FA['٠١٢٣٤٥٦٧٨٩'.indexOf(d)])
+    .replace(/[0-9]/g,d=>FA[+d]).replace(/\./g,'٫').replace(/-/g,'−');
   if(c!==v){ const p=el.selectionStart; el.value=c; try{el.setSelectionRange(p,p);}catch(_){} }
 });
 
@@ -1941,6 +2070,7 @@ window.addEventListener('message',e=>{
   const m=e.data||{};
   if(m.t==='nl-init'&&m.role){
     NL.mode=m.role; NL.myUid=m.myUid||null; NL.players=m.players||[];
+    NL.multi=true;
     const mine=NL.players.find(p=>p.uid===NL.myUid);
     NL.myGi=mine?mine.gi:-1;
     armPatches();
@@ -1971,7 +2101,7 @@ function armPatches(){
     ACTIONS.restart=function(){ post({t:'nl-restart'}); };
   }
   if(NL.mode==='mirror'){
-    Object.keys(ACTIONS).forEach(k=>{ ACTIONS[k]=function(ds){ nlGate(k,ds||{}); }; });
+    Object.keys(ACTIONS).forEach(k=>{ ACTIONS[k]=function(ds){ ds=ds||{}; if(LOCAL_ACTS.includes(k)){ const f=ACTIONS_ORIG[k]; if(f)f(ds,null); } else nlCapture(k,ds); }; });
     window.autoPlant=function(id){ nlCapture('__autoPlant',{id:String(id)}); };
   }
 }
@@ -2002,6 +2132,7 @@ function nlApply(snap){
   NL.rev=snap.rev; NL.ts=snap.ts||Date.now();
   if(NL.mode==='host')NL.overSent=false;
   const g=JSON.parse(JSON.stringify(snap.g),(k,v)=>(v&&v.__set)?new Set(v.__set):v);
+  const prevCoins=(g.groups||[]).map(x=>x.coins);
   Object.keys(G).forEach(k=>{ delete G[k]; });
   Object.assign(G,g);
   const lg=$('#log');
@@ -2009,20 +2140,22 @@ function nlApply(snap){
   if(snap.ui&&snap.ui.html){ $('#m-box').innerHTML=snap.ui.html; $('#m-ov').classList.remove('hidden'); }
   else if(modalOpen()) closeModal();
   renderAll();
+  /* ✨ روی آینه هم جلوه‌ها زنده باشد: افزایش سکهٔ هر گروه از دیفرنس snapshot */
+  if(NL.mode==='mirror'){
+    G.groups.forEach((x,i)=>{
+      if(prevCoins[i]!=null&&x.coins>prevCoins[i]){
+        fxGlowHud();
+        fxFloat(window.innerWidth/2, 110, '+'+fa(x.coins-prevCoins[i])+' 🪙');
+      }
+    });
+    if(NL._lastTurn!==G.turnIdx){ fxGlowHud(); NL._lastTurn=G.turnIdx; }
+  }
 }
 
 /* ---- ۵) رلهٔ کنش‌ها ---- */
-const LOCAL_ACTS=['tray-toggle','open-rules','rl-close','open-table','tb-close'];
-const MODAL_ACTS=['spin','submit-ans','ans-mode','ans-sign','hv-cancel','mh-close','mh-back','mh-switch',
-  'harvest-zero','harvest-stay','sh-close','sp-close','st-close','sw-close','fr-close','tr-close','by-close','restart'];
-function nlGate(act,ds){
-  if(LOCAL_ACTS.includes(act)){ const f=ACTIONS_ORIG[act]; if(f)f(ds,null); return; }
-  nlCapture(act,ds);
-}
+const LOCAL_ACTS=['tray-toggle','open-rules','rl-close','open-table','tb-close','open-settings','set-close','fx-toggle'];
 function gateOk(act,ds){
-  if(MODAL_ACTS.includes(act))return true;
-  if(act==='free'||act==='fv-pick')return (+ds.gi)===NL.myGi;
-  return NL.myGi===G.turnIdx;
+  return nlCanAct(NL.myGi,act,ds);   /* گیت یکپارچه — همان قاعدهٔ میزبان و آینه */
 }
 function nlCapture(act,ds){
   if(NL.mode!=='mirror')return;
@@ -2032,10 +2165,22 @@ function nlCapture(act,ds){
   /* دقت: ds همان el.dataset (DOMStringMap) است — postMessage آن را clone نمی‌کند
      و DataCloneError بی‌صدا همه‌چیز را می‌بلعد؛ حتماً به شیء ساده تبدیل شود */
   const plain={}; Object.keys(ds||{}).forEach(k=>{ plain[k]=ds[k]; });
-  post({t:'nl-click',act:act,ds:plain,vals:vals,rev:NL.rev});
+  post({t:'nl-click',uid:NL.myUid,act:act,ds:plain,vals:vals,rev:NL.rev});
 }
 function nlReplay(m){
   if(!m||typeof m.act!=='string')return;
+  /* اعتبارسنجی فرستنده: کنش باید از آنِ گروهِ همان uid باشد — نه هر گروه دیگری */
+  const sender=(NL.players||[]).find(x=>x.uid===m.uid);
+  const sGi=sender?sender.gi:-1;
+  if(!nlCanAct(sGi,m.act,m.ds||{})){
+    if(!NL._rejT||Date.now()-NL._rejT>2000){
+      NL._rejT=Date.now();
+      const g=G.groups[G.turnIdx];
+      log(`🛡 درخواست کنش خارج از نوبت/گروه رد شد (${m.act}).`,'hl');
+      console.warn('[NL] replay rejected:',m.act,'uid=',m.uid,'turn=',g&&g.name);
+    }
+    return;
+  }
   if(m.rev!==NL.rev)return; /* عقب‌مانده */
   if(m.vals)Object.entries(m.vals).forEach(([k,v])=>{ const el=document.getElementById(k); if(!el)return; if(el.type==='checkbox')el.checked=!!v; else el.value=v; });
   if(m.act==='__autoPlant'){ autoPlant(m.ds.id); return; }
@@ -2061,34 +2206,67 @@ function nlReplay(m){
   #zoombar{left:6px; bottom:6px; padding:3px; gap:3px}
   .zbtn{min-width:36px; height:34px; font-size:14px}
 }
+/* جمع‌شدن خودکار تولبار زوم — pill کوچکی که جلوی دکمه‌ها را نمی‌گیرد؛ هاور/لمس دوباره بازش می‌کند */
+#zoombar{transition:opacity .35s, transform .35s, padding .35s, gap .35s}
+#zoombar.min{gap:0; padding:3px; opacity:.72}
+#zoombar.min .zbtn.hideable{display:none}
+#zoombar.min .zval{min-width:46px; height:30px; font-size:12px; padding:0 6px}
+#zoombar.min:hover{opacity:1}
+/* جلوه‌های بصری (با ⚙️ تنظیمات خاموش‌شدنی) */
+@keyframes fxpop{0%{transform:scale(.25);opacity:.2}60%{transform:scale(1.12);opacity:1}100%{transform:scale(1);opacity:1}}
+@keyframes fxshake{0%,100%{transform:translateX(0)}20%{transform:translateX(-5px)}40%{transform:translateX(5px)}60%{transform:translateX(-3px)}80%{transform:translateX(3px)}}
+@keyframes fxglow{0%,100%{box-shadow:0 8px 22px #0006}50%{box-shadow:0 0 0 3px var(--gold), 0 0 24px var(--gold-d)}}
+@keyframes fxfly{0%{transform:translate(-50%,0) scale(.6);opacity:0}15%{opacity:1;transform:translate(-50%,-70%) scale(1.15)}100%{transform:translate(-50%,-180%) scale(1);opacity:0}}
+.fx-float{position:fixed; z-index:96; pointer-events:none; font-size:24px; font-weight:800; color:#fff;
+  text-shadow:0 2px 10px #000a,0 0 14px var(--gold-d); animation:fxfly 1.4s ease-out forwards}
+.bed.fx-pop{animation:fxpop .55s cubic-bezier(.34,1.56,.64,1); transform-origin:center; transform-box:fill-box}
+.fx-shake{animation:fxshake .38s ease}
+#panel-hud.fx-glow{animation:fxglow 1.2s ease}
+body.fx-off *, body.fx-off *::before, body.fx-off *::after{animation:none!important; transition:none!important}
+/* مودال تنظیمات محلی (همگام نمی‌شود — ترجیح هر دستگاه جداست) */
+#set-ov{position:fixed; inset:0; background:#0009; backdrop-filter:blur(3px); display:flex; align-items:center; justify-content:center; z-index:60; padding:18px}
+#set-ov.hidden{display:none}
+#set-box{background:var(--paper); color:var(--ink); border-radius:18px; padding:16px 20px; max-width:540px; width:100%; box-shadow:0 24px 60px #000a; border:2px solid var(--gold-d)}
 </style>
 <div id="zoombar" dir="ltr" aria-label="کنترل بزرگ‌نمایی صفحه">
-  <button id="z-out" class="zbtn" title="کوچک‌نمایی (کلید −)">−</button>
-  <button id="z-val" class="zbtn zval" title="بازگشت به اندازهٔ اصلی (کلید 0)">100%</button>
-  <button id="z-in" class="zbtn" title="بزرگ‌نمایی (کلید +)">+</button>
-  <button id="z-fs" class="zbtn" title="تمام‌صفحه">⛶</button>
+  <button id="z-out" class="zbtn hideable" title="کوچک‌نمایی (کلید −)">−</button>
+  <button id="z-val" class="zbtn zval" title="کلیک: بازکردن/بازگشت به ۱۰۰٪ (کلید 0)">100%</button>
+  <button id="z-in" class="zbtn hideable" title="بزرگ‌نمایی (کلید +)">+</button>
+  <button id="z-fs" class="zbtn hideable" title="تمام‌صفحه">⛶</button>
 </div>
 <script>
 (function(){
   'use strict';
   const ZMIN=.6, ZMAX=2.5, STEP=1.15, KEY='jaliz_zoom';
-  let z=1, saveT=null;
+  let z=1, saveT=null, colT=null;
+  const bar=document.getElementById('zoombar');
   const elIn=document.getElementById('z-in'), elOut=document.getElementById('z-out'),
         elVal=document.getElementById('z-val'), elFs=document.getElementById('z-fs');
   function apply(k,doSave){
     z=Math.round(Math.min(ZMAX,Math.max(ZMIN,k))*100)/100;
     document.body.style.zoom=z;
     elVal.textContent=Math.round(z*100)+'%';
-    if(doSave){ clearTimeout(saveT); saveT=setTimeout(()=>{ try{localStorage.setItem(KEY,z);}catch{} },400); }
+    if(doSave){ clearTimeout(saveT); saveT=setTimeout(()=>{ try{localStorage.setItem(KEY,z);}catch(_){} },400); }
   }
-  elIn.addEventListener('click',()=>apply(z*STEP,true));
-  elOut.addEventListener('click',()=>apply(z/STEP,true));
-  elVal.addEventListener('click',()=>apply(1,true));
+  /* تولبار بعد از تعامل خودش جمع می‌شود (pill کوچک) — هاور/لمس دوباره بازش می‌کند */
+  function collapse(){ bar.classList.add('min'); }
+  function scheduleCollapse(ms){ clearTimeout(colT); colT=setTimeout(collapse,ms); }
+  function expand(){ bar.classList.remove('min'); }
+  elIn.addEventListener('click',()=>{ apply(z*STEP,true); scheduleCollapse(1600); });
+  elOut.addEventListener('click',()=>{ apply(z/STEP,true); scheduleCollapse(1600); });
+  elVal.addEventListener('click',()=>{
+    if(bar.classList.contains('min')){ expand(); scheduleCollapse(2600); return; } /* اول بازکردن، بعد ریست */
+    apply(1,true); scheduleCollapse(1600);
+  });
+  bar.addEventListener('mouseenter',()=>{ expand(); clearTimeout(colT); });
+  bar.addEventListener('mouseleave',()=>scheduleCollapse(1600));
+  elFs.addEventListener('click',()=>{ scheduleCollapse(1600); });
   /* Ctrl/⌘ + چرخ ماوس */
   window.addEventListener('wheel',e=>{
     if(!(e.ctrlKey||e.metaKey))return;
     e.preventDefault();
     apply(z*(e.deltaY<0?STEP:1/STEP),true);
+    scheduleCollapse(1600);
   },{passive:false});
   /* پینچ لمسی (دو انگشت) — تک‌لمسِ بازی دست‌نخورده می‌ماند */
   let p0=0,z0=1;
@@ -2100,7 +2278,7 @@ function nlReplay(m){
   window.addEventListener('touchmove',e=>{
     if(e.touches.length!==2||!p0)return;
     const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
-    if(Math.abs(d-p0)>2){ e.preventDefault(); apply(z0*d/p0,true); }
+    if(Math.abs(d-p0)>2){ e.preventDefault(); apply(z0*d/p0,true); scheduleCollapse(1600); }
   },{passive:false});
   const pinchEnd=()=>{ p0=0; };
   window.addEventListener('touchend',pinchEnd,{passive:true});
@@ -2112,6 +2290,7 @@ function nlReplay(m){
     if(e.key==='+'||e.key==='=')apply(z*STEP,true);
     else if(e.key==='-'||e.key==='_')apply(z/STEP,true);
     else if(e.key==='0')apply(1,true);
+    scheduleCollapse(2200);
   });
   /* تمام‌صفحه */
   elFs.addEventListener('click',()=>{
@@ -2130,6 +2309,7 @@ function nlReplay(m){
     const s=parseFloat(localStorage.getItem(KEY));
     if(s>=ZMIN&&s<=ZMAX)apply(s,false); else elVal.textContent='100%';
   }catch(err){}
+  scheduleCollapse(4000); /* حالت اول هم بعد از چند ثانیه جمع می‌شود تا دکمه‌ها آزاد بمانند */
 })();
 </script>
 </body>

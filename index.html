@@ -1707,7 +1707,7 @@ const NLGame={
       }
       else if(m.t==='nl-restart'){ DB.resetGame(S.lobbyCode).catch(()=>{}); }
     }
-    else if(this.role==='mirror'&&m.t==='nl-click'){ DB.pubGameCtl(S.lobbyCode,m).catch(()=>{}); }
+    else if(this.role==='mirror'&&m.t==='nl-click'){ DB.pubGameCtl(S.lobbyCode,{...m,uid:S.user.uid}).catch(()=>{}); } /* uid واقعی از سشن — فریم نمی‌تواند ادعای دیگری کند */
   },
   flush(){
     if(this.pendSnap){ this.lastPub=Date.now(); DB.pubGame(S.lobbyCode,this.pendSnap).catch(()=>{}); this.pendSnap=null; }
